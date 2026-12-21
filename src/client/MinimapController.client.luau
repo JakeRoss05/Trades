@@ -261,11 +261,15 @@ thinStrokeSafe(mapButton)
 
 local function refreshHudVisibility()
 	local hide = player:GetAttribute("TradesIntroOpen") == true or fullMapOpen
-	minimapFrame.Visible = not hide
+	-- SETTINGS: Phone > Settings > Minimap ("TradesSetting_Minimap", default true) hides only the
+	-- corner minimap + GPS info line; the [M] full map and the "Map [M]" pill keep working.
+	local minimapOff = player:GetAttribute("TradesSetting_Minimap") == false
+	minimapFrame.Visible = (not hide) and (not minimapOff)
 	mapButton.Visible = not hide
-	minimapInfo.Visible = not hide
+	minimapInfo.Visible = (not hide) and (not minimapOff)
 end
 player:GetAttributeChangedSignal("TradesIntroOpen"):Connect(refreshHudVisibility)
+player:GetAttributeChangedSignal("TradesSetting_Minimap"):Connect(refreshHudVisibility)
 refreshHudVisibility()
 
 --------------------------------------------------------------------------------

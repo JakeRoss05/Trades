@@ -721,7 +721,15 @@ do
 	motionBlur.Enabled = false
 end
 
+-- SETTINGS: Phone > Settings > Motion Blur writes LocalPlayer "TradesSetting_MotionBlur" (default true).
+local function motionBlurSettingOn(): boolean
+	return localPlayer:GetAttribute("TradesSetting_MotionBlur") ~= false
+end
+
 local function motionBlurEnabled(): boolean
+	if not motionBlurSettingOn() then
+		return false
+	end
 	local v = Lighting:GetAttribute(MB.Attribute)
 	if typeof(v) == "boolean" then
 		return v
@@ -772,6 +780,15 @@ end
 local prevLook: Vector3? = nil
 local prevCamPos: Vector3? = nil
 local blurSize = 0
+
+-- SETTINGS: when Motion Blur is switched Off, drop the blur to zero immediately.
+localPlayer:GetAttributeChangedSignal("TradesSetting_MotionBlur"):Connect(function()
+	if not motionBlurSettingOn() then
+		blurSize = 0
+		motionBlur.Size = 0
+		motionBlur.Enabled = false
+	end
+end)
 
 RunService:BindToRenderStep("TradesMotionBlur", Enum.RenderPriority.Camera.Value + 2, function(rawDt: number)
 	local cam = Workspace.CurrentCamera

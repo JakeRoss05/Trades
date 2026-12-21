@@ -5814,94 +5814,191 @@ for i = 1, 24 do
 end
 
 --------------------------------------------------------------------------------
--- 5. Natural California / Pennsylvania Pine, Oak & Redwood Tree Groves (4,000 x 4,000)
+-- 5. British Trees: English Oak, Silver Birch, Scots Pine & Town Ornamental (4,000 x 4,000)
+-- Jailbreak-style stylised trees: round tapered trunks (vertical cylinders) sunk >= 4 studs
+-- below the LOWEST terrain under the trunk footprint, a root-flare collar at ground level,
+-- and layered rounded ball canopies that always overlap the trunk top or the tier below.
 --------------------------------------------------------------------------------
 
-local LEAF_GREENS = {
-	Color3.fromRGB(96, 118, 74), -- silvery Mediterranean olive
-	Color3.fromRGB(78, 108, 62), -- sunlit hillside olive
-	Color3.fromRGB(64, 96, 54), -- warm oak green
-	Color3.fromRGB(108, 126, 82), -- dry coastal sage-olive
+-- Natural British greens (deep woodland, mid oak, sunlit leaf, soft sage) - no neon / muddy tones
+local OAK_GREENS = {
+	Color3.fromRGB(52, 92, 44), -- deep woodland green
+	Color3.fromRGB(66, 108, 52), -- mid oak green
+	Color3.fromRGB(84, 124, 60), -- sunlit leaf green
 }
-
+local BIRCH_GREENS = {
+	Color3.fromRGB(104, 138, 70), -- light birch leaf
+	Color3.fromRGB(118, 148, 78), -- fresh spring green
+	Color3.fromRGB(92, 128, 66),
+}
 local PINE_GREENS = {
-	Color3.fromRGB(34, 68, 42),
-	Color3.fromRGB(42, 78, 46),
-	Color3.fromRGB(30, 58, 38),
+	Color3.fromRGB(38, 74, 48), -- deep Scots pine
+	Color3.fromRGB(46, 84, 52),
+	Color3.fromRGB(56, 92, 58), -- soft pine
+}
+local TOWN_GREENS = {
+	Color3.fromRGB(76, 116, 58),
+	Color3.fromRGB(90, 128, 64), -- soft sage
+	Color3.fromRGB(66, 106, 54),
 }
 
-local function addTree(x: number, z: number, isPine: boolean)
+local BARK = {
+	oak = Color3.fromRGB(86, 62, 42),
+	birch = Color3.fromRGB(226, 224, 216), -- pale silver bark
+	pine = Color3.fromRGB(112, 70, 46), -- warm Scots pine bark
+	town = Color3.fromRGB(98, 74, 52),
+}
+local TREE_MODEL_NAMES = { oak = "OakTree", birch = "BirchTree", pine = "PineTree", town = "TownTree" }
+
+-- Vertical round trunk/collar: Roblox cylinders run along local X, so roll 90 degrees about Z.
+local function addTrunkCylinder(
+	parent: Instance,
+	name: string,
+	diameter: number,
+	height: number,
+	baseCF: CFrame,
+	centreY: number,
+	colour: Color3,
+	material: Enum.Material,
+	canCollide: boolean
+): Part
+	local p = addPart(
+		parent,
+		name,
+		Vector3.new(height, diameter, diameter),
+		baseCF * CFrame.new(0, centreY, 0) * CFrame.Angles(0, 0, math.rad(90)),
+		colour,
+		material,
+		canCollide
+	)
+	p.Shape = Enum.PartType.Cylinder
+	return p
+end
+
+-- Rounded foliage cluster with a clamped aspect ratio (never a stretched pancake or spike).
+local function addCrown(
+	parent: Instance,
+	baseCF: CFrame,
+	offset: Vector3,
+	width: number,
+	heightRatio: number,
+	colour: Color3
+): Part
+	local h = width * math.clamp(heightRatio, 0.74, 1.0)
+	local p = addPart(parent, "Crown", Vector3.new(width, h, width), baseCF * CFrame.new(offset), colour, Enum.Material.SmoothPlastic, false)
+	p.Shape = Enum.PartType.Ball
+	return p
+end
+
+local function tint(c: Color3, delta: number): Color3
+	return Color3.new(math.clamp(c.R + delta * 0.6, 0, 1), math.clamp(c.G + delta, 0, 1), math.clamp(c.B + delta * 0.5, 0, 1))
+end
+
+local function addTree(x: number, z: number, kind: string, wasPine: boolean)
 	local y = MapCatalog.GetTerrainHeight(x, z)
-	local trunkH = if isPine then randRange(16, 26) else randRange(10, 17)
-	local crownW = if isPine then randRange(10, 15) else randRange(11, 18)
 	local cf = CFrame.new(x, y, z) * CFrame.Angles(0, math.rad(randRange(0, 360)), 0)
-	local barkCol = if isPine then Color3.fromRGB(84, 54, 36) else Color3.fromRGB(94, 68, 46)
-	local baseLeafCol = if isPine then pick(PINE_GREENS) else pick(LEAF_GREENS)
+	local barkCol = BARK[kind]
+	local barkMat = if kind == "birch" then Enum.Material.SmoothPlastic else Enum.Material.Wood
 
-	local treeModel = Instance.new("Model")
-	treeModel.Name = if isPine then "PineTree" else "OakTree"
-	treeModel.Parent = treesFolder
-
-	-- Tapered wooden trunk (lower base embedded 4 studs into terrain + slimmer upper trunk)
-	local baseW = if isPine then 2.6 else 2.3
-	local trunk = addPart(
-		treeModel,
-		"Trunk",
-		Vector3.new(baseW, trunkH * 0.62 + 4, baseW),
-		cf * CFrame.new(0, trunkH * 0.31 - 2, 0),
-		barkCol,
-		Enum.Material.Wood,
-		true
-	)
-	treeModel.PrimaryPart = trunk
-	addPart(
-		treeModel,
-		"UpperTrunk",
-		Vector3.new(baseW * 0.68, trunkH * 0.48, baseW * 0.68),
-		cf * CFrame.new(0, trunkH * 0.78, 0),
-		barkCol,
-		Enum.Material.Wood,
-		true
-	)
-
-	-- 2-3 angled upper branches
-	local branchCount = if isPine then 2 else 3
-	for b = 1, branchCount do
-		local ang = (b / branchCount) * math.pi * 2 + randRange(-0.4, 0.4)
-		local bLen = trunkH * randRange(0.28, 0.38)
-		local bY = trunkH * randRange(0.68, 0.86)
-		local bCF = cf * CFrame.new(0, bY, 0) * CFrame.Angles(0, ang, math.rad(randRange(32, 48))) * CFrame.new(0, bLen * 0.5, 0)
-		addPart(treeModel, "Branch", Vector3.new(0.85, bLen, 0.85), bCF, barkCol, Enum.Material.Wood, false)
+	-- Archetype proportions
+	local trunkH, baseD, crownW
+	if kind == "pine" then
+		trunkH, baseD, crownW = randRange(17, 25), randRange(1.9, 2.4), randRange(11, 14)
+	elseif kind == "birch" then
+		trunkH, baseD, crownW = randRange(15, 21), randRange(1.1, 1.4), randRange(8, 10.5)
+	elseif kind == "town" then
+		trunkH, baseD, crownW = randRange(8, 10.5), randRange(1.4, 1.7), randRange(8, 10)
+	else
+		trunkH, baseD, crownW = randRange(10, 14), randRange(2.4, 3.0), randRange(13, 17)
 	end
 
-	-- 4-5 layered, slightly offset irregular foliage clusters in varied natural UK greens
-	local clusterCount = if isPine then 4 else 5
-	for c = 1, clusterCount do
-		local cluster = Instance.new("Part")
-		cluster.Name = "Crown"
-		cluster.Shape = Enum.PartType.Ball
-		local scale = if c == 1 then 0.88 else randRange(0.56, 0.78)
-		local ox = if c == 1 then 0 else math.cos((c - 1) * 1.65) * crownW * randRange(0.22, 0.36)
-		local oz = if c == 1 then 0 else math.sin((c - 1) * 1.65) * crownW * randRange(0.22, 0.36)
-		local oy = if isPine
-			then trunkH * 0.58 + (c - 1) * (crownW * 0.34)
-			else trunkH + crownW * (if c == 1 then 0.36 else randRange(0.10, 0.34))
-		local wX = crownW * scale * randRange(0.9, 1.15)
-		local wY = crownW * scale * (if isPine then randRange(0.85, 1.05) else randRange(0.75, 0.98))
-		local wZ = crownW * scale * randRange(0.9, 1.15)
-		cluster.Size = Vector3.new(wX, wY, wZ)
-		cluster.CFrame = cf * CFrame.new(ox, oy, oz)
-		local shade = randRange(-10, 12) / 255
-		cluster.Color = Color3.new(
-			math.clamp(baseLeafCol.R + shade * 0.6, 0, 1),
-			math.clamp(baseLeafCol.G + shade, 0, 1),
-			math.clamp(baseLeafCol.B + shade * 0.5, 0, 1)
-		)
-		cluster.Material = Enum.Material.Grass
-		cluster.Anchored = true
-		cluster.CanCollide = false
-		cluster.Parent = treeModel
-		partCount += 1
+	local treeModel = Instance.new("Model")
+	treeModel.Name = TREE_MODEL_NAMES[kind]
+	treeModel.Parent = treesFolder
+
+	-- Slope-safe grounding: sink the trunk 4.5 studs below the LOWEST terrain within the flare footprint
+	local flareD = baseD * (if kind == "birch" then 1.7 else 1.55)
+	local lowY = y
+	for i = 0, 7 do
+		local a = i * math.pi * 0.25
+		lowY = math.min(lowY, MapCatalog.GetTerrainHeight(x + math.cos(a) * flareD * 0.5, z + math.sin(a) * flareD * 0.5))
+	end
+	local bottomY = math.min(lowY - y, 0) - 4.5 -- local Y (cf sits at terrain height y)
+
+	-- Main lower trunk (PrimaryPart "Trunk" kept for prop exclusion / collision rules)
+	local lowerTop = trunkH * (if kind == "pine" then 0.5 else 0.62)
+	local trunk = addTrunkCylinder(treeModel, "Trunk", baseD, lowerTop - bottomY, cf, (lowerTop + bottomY) * 0.5, barkCol, barkMat, true)
+	treeModel.PrimaryPart = trunk
+
+	-- Root flare collar straddling ground level (slightly wider, short)
+	addTrunkCylinder(treeModel, "RootFlare", flareD, 2.2, cf, -0.3, barkCol, barkMat, false)
+
+	-- Slimmer upper trunk rising into the canopy (overlaps the lower trunk by ~20% of trunkH)
+	local upperTop = if kind == "pine" then trunkH * 0.95 else trunkH + crownW * 0.12
+	local upperBot = lowerTop - trunkH * 0.18
+	addTrunkCylinder(
+		treeModel,
+		"UpperTrunk",
+		baseD * (if kind == "birch" then 0.72 else 0.66),
+		upperTop - upperBot,
+		cf,
+		(upperTop + upperBot) * 0.5,
+		barkCol,
+		barkMat,
+		true
+	)
+
+	if kind == "pine" then
+		-- Scots pine: 4 rounded, overlapping tiers shrinking toward the top (conical silhouette,
+		-- but every tier stays a rounded blob - no flat discs). Lowest tier starts around mid-trunk.
+		local base = pick(PINE_GREENS)
+		local tierY = trunkH * 0.56
+		local prevHalf = 0
+		for t = 1, 4 do
+			local w = crownW * (1.0 - (t - 1) * 0.2) * randRange(0.96, 1.04)
+			local hr = randRange(0.76, 0.86)
+			local half = w * hr * 0.5
+			if t > 1 then
+				tierY += prevHalf + half * 0.45 -- overlap ~55% of the new tier height with the tier below
+			end
+			local ox = if t == 1 then 0 else randRange(-0.35, 0.35)
+			local oz = if t == 1 then 0 else randRange(-0.35, 0.35)
+			addCrown(treeModel, cf, Vector3.new(ox, tierY, oz), w, hr, tint(base, (t - 1) * 0.018 + randRange(-0.012, 0.012)))
+			prevHalf = half
+		end
+	elseif kind == "birch" then
+		-- Silver birch: tall, airy, narrow crown of 3 overlapping balls threaded on the upper trunk
+		local base = pick(BIRCH_GREENS)
+		addCrown(treeModel, cf, Vector3.new(0, trunkH * 0.80, 0), crownW * 0.95, 1.0, base)
+		addCrown(treeModel, cf, Vector3.new(randRange(-0.6, 0.6), trunkH * 0.80 + crownW * 0.55, randRange(-0.6, 0.6)), crownW * 0.8, 1.0, tint(base, 0.03))
+		addCrown(treeModel, cf, Vector3.new(randRange(-1.6, 1.6), trunkH * 0.72, randRange(-1.6, 1.6)), crownW * 0.68, 0.95, tint(base, -0.03))
+	else
+		-- English oak / town ornamental: broad domed crown = central mass resting on the trunk top
+		-- plus 3 offset side/top clusters that overlap the central mass.
+		local base = pick(if kind == "town" then TOWN_GREENS else OAK_GREENS)
+		local coreY = trunkH + crownW * 0.22
+		addCrown(treeModel, cf, Vector3.new(0, coreY, 0), crownW * 0.92, 0.86, base)
+		local yaw0 = randRange(0, math.pi * 2)
+		for c = 1, 3 do
+			local a = yaw0 + (c - 1) * (math.pi * 2 / 3) + randRange(-0.3, 0.3)
+			local d = crownW * randRange(0.26, 0.32)
+			local oy = coreY + crownW * (if c == 3 then randRange(0.22, 0.30) else randRange(0.02, 0.12))
+			addCrown(
+				treeModel,
+				cf,
+				Vector3.new(math.cos(a) * d, oy, math.sin(a) * d),
+				crownW * randRange(0.62, 0.72),
+				randRange(0.84, 0.94),
+				tint(base, if c == 3 then 0.035 else randRange(-0.03, 0.02))
+			)
+		end
+	end
+
+	-- Pad the shared RNG so each placed tree consumes exactly as many draws as the old builder
+	-- (37 for old pines, 52 for old oaks): keeps the downstream tree placement sequence identical.
+	local used = if kind == "pine" then 23 elseif kind == "birch" then 9 else 23
+	for _ = used + 1, if wasPine then 37 else 52 do
+		rand()
 	end
 end
 
@@ -5916,8 +6013,19 @@ for _ = 1, 320 do
 		if not (math.abs(x + 175) < 42 and math.abs(z + 165) < 34)
 			and not (math.abs(x - 1695) < 34 and math.abs(z - 220) < 30)
 		then
+			-- Deterministic position hash (no RNG draws) picks the archetype, so the shared RNG stream
+			-- and therefore every tree position stays exactly as before.
 			local isPine = (district == "Pinecrest" or district == "RedwoodValley")
-			addTree(x, z, isPine)
+			local roll = (math.sin(x * 12.9898 + z * 78.233) * 43758.5453) % 1
+			local kind
+			if district == "Pinecrest" or district == "RedwoodValley" then
+				kind = if roll < 0.78 then "pine" else "birch"
+			elseif district == "Park" then
+				kind = if roll < 0.45 then "town" else (if roll < 0.75 then "oak" else "birch")
+			else
+				kind = if roll < 0.58 then "oak" elseif roll < 0.88 then "birch" else "pine"
+			end
+			addTree(x, z, kind, isPine)
 		end
 	end
 end
@@ -7882,7 +7990,9 @@ local function applyEntityPhysics(partOrModel: Instance, collisionGroup: string?
 		p:SetAttribute("EntityType", "Pedestrian")
 		p:SetAttribute("MaterialClass", "Flesh")
 		p:SetAttribute("SolidCollision", p.CanCollide)
-		if ragdoll and p.Name ~= "Torso" then
+		if p:GetAttribute("PedCosmetic") == true then
+			p.Massless = true -- welded hair / clothing details never add physics weight
+		elseif ragdoll and p.Name ~= "Torso" then
 			p.Massless = true -- ragdoll never stalls the van or snags on itself
 		elseif string.sub(p.Name, 1, 4) ~= "Hair" then
 			p.Massless = false
@@ -7928,22 +8038,23 @@ local SKIN_TONES = {
 }
 
 local TOP_COLOURS = {
-	Color3.fromRGB(48, 86, 138),
-	Color3.fromRGB(172, 58, 54),
-	Color3.fromRGB(56, 116, 84),
-	Color3.fromRGB(218, 164, 52),
-	Color3.fromRGB(84, 72, 118),
-	Color3.fromRGB(212, 214, 218),
-	Color3.fromRGB(52, 56, 64),
-	Color3.fromRGB(192, 112, 58),
-	Color3.fromRGB(64, 126, 142),
+	Color3.fromRGB(40, 58, 92), -- navy
+	Color3.fromRGB(52, 54, 60), -- charcoal
+	Color3.fromRGB(78, 86, 58), -- olive
+	Color3.fromRGB(112, 44, 52), -- burgundy
+	Color3.fromRGB(92, 116, 146), -- denim blue
+	Color3.fromRGB(196, 186, 166), -- beige
+	Color3.fromRGB(150, 152, 156), -- grey marl
+	Color3.fromRGB(36, 36, 40), -- black
+	Color3.fromRGB(70, 104, 96), -- muted teal
 }
 
 local TROUSER_COLOURS = {
-	Color3.fromRGB(42, 54, 74),
-	Color3.fromRGB(38, 40, 46),
-	Color3.fromRGB(86, 76, 64),
-	Color3.fromRGB(54, 62, 72),
+	Color3.fromRGB(44, 58, 86), -- dark denim
+	Color3.fromRGB(36, 38, 44), -- black jeans
+	Color3.fromRGB(70, 72, 76), -- charcoal chinos
+	Color3.fromRGB(122, 108, 86), -- khaki
+	Color3.fromRGB(62, 66, 54), -- olive cargos
 }
 
 local HAIR_COLOURS = {
@@ -8085,6 +8196,12 @@ type Ped = {
 	pauseFrom: Vector3?,
 	sidestep: boolean,
 	snapAt: number,
+	-- MOD-25 ground snapping: cached downward raycast result + smoothed sole height
+	groundHitY: number?, -- last raycast hit Y (actual top of pavement / collar / road / terrain)
+	groundRayX: number,
+	groundRayZ: number,
+	groundRayAt: number,
+	soleY: number?, -- smoothed world Y the soles are currently resting at
 	pauseTarget: Vector3?,
 	pauseSeg: number,
 	pauseDur: number,
@@ -8115,71 +8232,175 @@ local function makeMotor(name: string, p0: BasePart, p1: BasePart, c0: CFrame, c
 	return m
 end
 
--- Rounded hair piece: Ball part welded to the head at a head-local offset.
-local function hairBall(model: Model, head: BasePart, name: string, size: Vector3, offset: CFrame, colour: Color3, material: Enum.Material?): Part
+-- Cosmetic piece (hair, neck, sleeve, shoe, collar...) welded to a body part at a body-local offset.
+-- Welded pieces follow their body part through walking animation AND ragdoll automatically.
+local function cosmeticPiece(
+	model: Model,
+	bodyPart: BasePart,
+	name: string,
+	size: Vector3,
+	offset: CFrame,
+	colour: Color3,
+	shape: string?, -- "Ellipsoid" (default) | "Block" | "Cylinder" (cylinder axis along local X)
+	material: Enum.Material?
+): Part
 	local p = makeLimb(model, name, size, colour, material or Enum.Material.SmoothPlastic)
-	p.Shape = Enum.PartType.Ball
 	p.Massless = true
 	p.CanCollide = false
 	p.CanQuery = false
 	p.CanTouch = false
-	p.CFrame = head.CFrame * offset
+	p:SetAttribute("PedCosmetic", true) -- kept massless by applyEntityPhysics
+	local kind = shape or "Ellipsoid"
+	if kind == "Ellipsoid" then
+		-- NOTE: a Part with Shape = Ball is ALWAYS a sphere of its SMALLEST axis, so the old
+		-- stretched "hair balls" collapsed into tiny spheres buried in the head. A SpecialMesh
+		-- sphere is a true ellipsoid that fills the whole Size, so hair keeps its sculpted shape.
+		local mesh = Instance.new("SpecialMesh")
+		mesh.MeshType = Enum.MeshType.Sphere
+		mesh.Parent = p
+	elseif kind == "Cylinder" then
+		p.Shape = Enum.PartType.Cylinder
+	end
+	p.CFrame = bodyPart.CFrame * offset
 	local w = Instance.new("WeldConstraint")
-	w.Part0 = head
+	w.Part0 = bodyPart
 	w.Part1 = p
 	w.Parent = p
 	return p
 end
 
+-- Head geometry used by every hair style (head-local: +Y up, -Z = face / front, +Z = back).
+-- Head part is 1.2 x 1.2 x 1.2 with the classic Head mesh, so the rendered skull radius is ~0.6.
+
+local BEANIE_COLOURS = {
+	Color3.fromRGB(44, 62, 96), -- navy
+	Color3.fromRGB(128, 42, 46), -- burgundy
+	Color3.fromRGB(74, 84, 58), -- olive
+	Color3.fromRGB(62, 64, 70), -- charcoal
+	Color3.fromRGB(176, 160, 132), -- beige
+}
+
+-- 6 hair styles. Every piece is an ellipsoid that pokes OUTSIDE the 0.6 skull radius on the
+-- top / sides / back, while its front stays behind the forehead so the face is never covered.
 local function buildPedHair(model: Model, head: BasePart, index: number, hairCol: Color3)
-	local style = (index % 5) + 1
+	local style = (index % 6) + 1
 	model:SetAttribute("HairStyle", style)
-	-- Head-local axes: +Y up, +Z toward the BACK of the head (face decal is on Front = -Z).
+	local function hair(name: string, size: Vector3, offset: CFrame, colour: Color3?, material: Enum.Material?)
+		return cosmeticPiece(model, head, name, size, offset, colour or hairCol, "Ellipsoid", material)
+	end
+
 	if style == 1 then
-		-- Rounded short crop: low dome over the crown + side/back wrap hugging the skull
-		hairBall(model, head, "Hair", Vector3.new(1.46, 0.92, 1.38), CFrame.new(0, 0.42, 0.16), hairCol)
-		hairBall(model, head, "HairBack", Vector3.new(1.36, 1.00, 0.70), CFrame.new(0, 0.12, 0.46), hairCol)
-		hairBall(model, head, "HairSideL", Vector3.new(0.30, 0.78, 1.05), CFrame.new(-0.66, 0.14, 0.16), hairCol)
-		hairBall(model, head, "HairSideR", Vector3.new(0.30, 0.78, 1.05), CFrame.new(0.66, 0.14, 0.16), hairCol)
+		-- Short crop: full crown + back + tapered sides
+		hair("Hair", Vector3.new(1.40, 0.74, 1.38), CFrame.new(0, 0.40, 0.08))
+		hair("HairBack", Vector3.new(1.30, 0.86, 0.62), CFrame.new(0, 0.08, 0.40))
+		hair("HairSideL", Vector3.new(0.26, 0.62, 0.96), CFrame.new(-0.60, 0.12, 0.16))
+		hair("HairSideR", Vector3.new(0.26, 0.62, 0.96), CFrame.new(0.60, 0.12, 0.16))
 	elseif style == 2 then
-		-- Swept fringe sitting high on the forehead hairline + rounded back hair
-		hairBall(model, head, "Hair", Vector3.new(1.44, 0.86, 1.34), CFrame.new(0, 0.45, 0.17), hairCol)
-		hairBall(model, head, "HairFringe", Vector3.new(1.10, 0.36, 0.50), CFrame.new(-0.10, 0.62, -0.24) * CFrame.Angles(0, math.rad(-14), math.rad(8)), hairCol)
-		hairBall(model, head, "HairBack", Vector3.new(1.34, 1.05, 0.66), CFrame.new(0, 0.08, 0.48), hairCol)
-		hairBall(model, head, "HairSideL", Vector3.new(0.28, 0.72, 1.00), CFrame.new(-0.66, 0.16, 0.14), hairCol)
-		hairBall(model, head, "HairSideR", Vector3.new(0.28, 0.72, 1.00), CFrame.new(0.66, 0.16, 0.14), hairCol)
+		-- Swept quiff / fringe: crown pushed up and slightly forward on top, with a side part
+		hair("Hair", Vector3.new(1.38, 0.70, 1.36), CFrame.new(0, 0.42, 0.10))
+		hair("HairFringe", Vector3.new(1.12, 0.40, 0.62), CFrame.new(0.06, 0.58, -0.30) * CFrame.Angles(math.rad(-12), math.rad(-10), math.rad(6)))
+		hair("HairBack", Vector3.new(1.28, 0.84, 0.60), CFrame.new(0, 0.08, 0.42))
+		hair("HairSideL", Vector3.new(0.26, 0.58, 0.94), CFrame.new(-0.60, 0.14, 0.16))
+		hair("HairSideR", Vector3.new(0.26, 0.58, 0.94), CFrame.new(0.60, 0.14, 0.16))
 	elseif style == 3 then
-		-- Shoulder-length bob: crown + left/right/back strands falling beside the cheeks (behind face plane)
-		hairBall(model, head, "Hair", Vector3.new(1.50, 0.98, 1.40), CFrame.new(0, 0.42, 0.17), hairCol)
-		hairBall(model, head, "HairBack", Vector3.new(1.46, 1.70, 0.72), CFrame.new(0, -0.30, 0.50), hairCol)
-		hairBall(model, head, "HairSideL", Vector3.new(0.36, 1.70, 1.05), CFrame.new(-0.70, -0.30, 0.18), hairCol)
-		hairBall(model, head, "HairSideR", Vector3.new(0.36, 1.70, 1.05), CFrame.new(0.70, -0.30, 0.18), hairCol)
+		-- Shoulder-length bob: crown + long back + side panels falling beside the cheeks (behind the face)
+		hair("Hair", Vector3.new(1.44, 0.76, 1.40), CFrame.new(0, 0.40, 0.08))
+		hair("HairBack", Vector3.new(1.40, 1.55, 0.62), CFrame.new(0, -0.28, 0.44))
+		hair("HairSideL", Vector3.new(0.32, 1.45, 0.98), CFrame.new(-0.62, -0.26, 0.18))
+		hair("HairSideR", Vector3.new(0.32, 1.45, 0.98), CFrame.new(0.62, -0.26, 0.18))
 	elseif style == 4 then
-		-- Bun / ponytail with rounded crown
-		hairBall(model, head, "Hair", Vector3.new(1.44, 0.90, 1.36), CFrame.new(0, 0.43, 0.17), hairCol)
-		hairBall(model, head, "HairBack", Vector3.new(1.32, 0.95, 0.64), CFrame.new(0, 0.12, 0.48), hairCol)
-		hairBall(model, head, "HairSideL", Vector3.new(0.28, 0.70, 1.00), CFrame.new(-0.66, 0.16, 0.16), hairCol)
-		hairBall(model, head, "HairSideR", Vector3.new(0.28, 0.70, 1.00), CFrame.new(0.66, 0.16, 0.16), hairCol)
+		-- Bun (even index) or ponytail (odd index) over a neat pulled-back crown
+		hair("Hair", Vector3.new(1.38, 0.70, 1.36), CFrame.new(0, 0.42, 0.10))
+		hair("HairBack", Vector3.new(1.28, 0.86, 0.60), CFrame.new(0, 0.08, 0.42))
+		hair("HairSideL", Vector3.new(0.24, 0.56, 0.92), CFrame.new(-0.60, 0.14, 0.16))
+		hair("HairSideR", Vector3.new(0.24, 0.56, 0.92), CFrame.new(0.60, 0.14, 0.16))
 		if index % 2 == 0 then
-			hairBall(model, head, "HairBun", Vector3.new(0.66, 0.66, 0.66), CFrame.new(0, 0.62, 0.62), hairCol)
+			hair("HairBun", Vector3.new(0.62, 0.62, 0.62), CFrame.new(0, 0.46, 0.66))
 		else
-			hairBall(model, head, "HairPonytail", Vector3.new(0.50, 1.30, 0.50), CFrame.new(0, -0.05, 0.82) * CFrame.Angles(math.rad(-12), 0, 0), hairCol)
+			hair("HairPonytail", Vector3.new(0.46, 1.25, 0.46), CFrame.new(0, -0.10, 0.74) * CFrame.Angles(math.rad(-14), 0, 0))
 		end
+	elseif style == 5 then
+		-- Curly dome: rounded crown plus soft curls around the sides and back
+		hair("Hair", Vector3.new(1.50, 0.92, 1.48), CFrame.new(0, 0.40, 0.08))
+		hair("HairBack", Vector3.new(1.40, 1.00, 0.70), CFrame.new(0, 0.10, 0.42))
+		hair("HairCurlL", Vector3.new(0.42, 0.46, 0.46), CFrame.new(-0.64, 0.30, -0.05))
+		hair("HairCurlR", Vector3.new(0.42, 0.46, 0.46), CFrame.new(0.64, 0.30, -0.05))
+		hair("HairCurlBack", Vector3.new(0.60, 0.56, 0.46), CFrame.new(0, 0.34, 0.62))
 	else
-		-- Neat knitted beanie / cap with a rounded brim band
-		local beanieCols = {
-			Color3.fromRGB(52, 78, 122),
-			Color3.fromRGB(140, 44, 48),
-			Color3.fromRGB(58, 96, 70),
-			Color3.fromRGB(70, 70, 76),
-			Color3.fromRGB(196, 150, 62),
-		}
-		local beanieCol = beanieCols[(index % #beanieCols) + 1]
-		hairBall(model, head, "Hair", Vector3.new(1.52, 1.02, 1.40), CFrame.new(0, 0.44, 0.18), beanieCol, Enum.Material.Fabric)
-		hairBall(model, head, "HairBrim", Vector3.new(1.56, 0.34, 1.42), CFrame.new(0, 0.36, 0.18), beanieCol:Lerp(Color3.new(0, 0, 0), 0.18), Enum.Material.Fabric)
-		-- small tufts of real hair peeking out at the sides/back under the beanie
-		hairBall(model, head, "HairSideL", Vector3.new(0.22, 0.42, 0.70), CFrame.new(-0.66, 0.08, 0.20), hairCol)
-		hairBall(model, head, "HairSideR", Vector3.new(0.22, 0.42, 0.70), CFrame.new(0.66, 0.08, 0.20), hairCol)
+		-- Fitted knitted beanie with a folded brim band and hair peeking out underneath
+		local beanieCol = BEANIE_COLOURS[(index % #BEANIE_COLOURS) + 1]
+		hair("Hair", Vector3.new(1.46, 0.92, 1.44), CFrame.new(0, 0.40, 0.06), beanieCol, Enum.Material.Fabric)
+		hair("HairBrim", Vector3.new(1.50, 0.30, 1.48), CFrame.new(0, 0.30, 0.06), beanieCol:Lerp(Color3.new(0, 0, 0), 0.2), Enum.Material.Fabric)
+		hair("HairSideL", Vector3.new(0.22, 0.40, 0.72), CFrame.new(-0.61, 0.06, 0.18))
+		hair("HairSideR", Vector3.new(0.22, 0.40, 0.72), CFrame.new(0.61, 0.06, 0.18))
+		hair("HairBack", Vector3.new(1.10, 0.36, 0.40), CFrame.new(0, 0.04, 0.52))
+	end
+end
+
+-- Clean Jailbreak-style outfit details: neck, sleeves + skin forearms/hands, shoes, collar,
+-- belt, and an occasional backpack or hi-vis vest. All cosmetic and welded to the rig.
+local SHOE_COLOURS = {
+	Color3.fromRGB(236, 236, 232), -- white trainers
+	Color3.fromRGB(34, 34, 38), -- black trainers
+	Color3.fromRGB(70, 50, 38), -- brown boots
+	Color3.fromRGB(52, 62, 84), -- navy trainers
+}
+local SOLE_COLOUR = Color3.fromRGB(228, 228, 224)
+local HI_VIS = Color3.fromRGB(214, 226, 52)
+
+local function buildPedOutfit(
+	model: Model,
+	torso: BasePart,
+	head: BasePart,
+	leftArm: BasePart,
+	rightArm: BasePart,
+	leftLeg: BasePart,
+	rightLeg: BasePart,
+	index: number,
+	skin: Color3,
+	topCol: Color3,
+	legCol: Color3
+)
+	-- Neck (vertical cylinder) sitting in the join between torso top and head bottom
+	cosmeticPiece(model, torso, "Neck", Vector3.new(0.50, 0.60, 0.60), CFrame.new(0, 1.02, 0) * CFrame.Angles(0, 0, math.rad(90)), skin, "Cylinder")
+
+	-- Collar: thin band of a slightly darker shirt tone around the neckline
+	cosmeticPiece(model, torso, "Collar", Vector3.new(0.86, 0.14, 0.72), CFrame.new(0, 0.96, -0.02), topCol:Lerp(Color3.new(0, 0, 0), 0.25), "Block")
+
+	-- Belt at the waist
+	cosmeticPiece(model, torso, "Belt", Vector3.new(2.04, 0.16, 1.04), CFrame.new(0, -0.92, 0), Color3.fromRGB(46, 34, 26), "Block")
+
+	-- Arms: sleeve on the upper arm, skin-toned forearm + hand below it.
+	-- Short sleeves on ~40% of pedestrians, long sleeves on the rest.
+	local shortSleeve = (index % 5) < 2
+	model:SetAttribute("ShortSleeves", shortSleeve)
+	local sleeveLen = if shortSleeve then 0.62 else 1.25
+	local function dressArm(arm: BasePart, side: string)
+		-- arm local: top +1.0, bottom -1.0; sleeve starts at the shoulder top
+		cosmeticPiece(model, arm, "Sleeve" .. side, Vector3.new(0.91, sleeveLen, 0.91), CFrame.new(0, 1.0 - sleeveLen / 2, 0), topCol, "Block")
+		local foreLen = 2.0 - sleeveLen + 0.02
+		cosmeticPiece(model, arm, "Forearm" .. side, Vector3.new(0.87, foreLen, 0.87), CFrame.new(0, -1.0 + foreLen / 2 - 0.01, 0), skin, "Block")
+		cosmeticPiece(model, arm, "Hand" .. side, Vector3.new(0.80, 0.34, 0.80), CFrame.new(0, -0.86, 0), skin, "Ellipsoid")
+	end
+	dressArm(leftArm, "L")
+	dressArm(rightArm, "R")
+
+	-- Shoes: trainer / boot body + crisp sole at the bottom of each leg
+	local shoeCol = SHOE_COLOURS[(index % #SHOE_COLOURS) + 1]
+	local soleCol = if shoeCol == SOLE_COLOUR then Color3.fromRGB(60, 60, 64) else SOLE_COLOUR
+	local function dressLeg(leg: BasePart, side: string)
+		cosmeticPiece(model, leg, "Shoe" .. side, Vector3.new(0.96, 0.36, 1.14), CFrame.new(0, -0.82, -0.10), shoeCol, "Block")
+		cosmeticPiece(model, leg, "Sole" .. side, Vector3.new(0.98, 0.10, 1.16), CFrame.new(0, -0.95, -0.10), soleCol, "Block")
+	end
+	dressLeg(leftLeg, "L")
+	dressLeg(rightLeg, "R")
+
+	-- Occasional extras: backpack (~1 in 4) or hi-vis trades vest (~1 in 7)
+	if index % 4 == 1 then
+		cosmeticPiece(model, torso, "Backpack", Vector3.new(1.40, 1.50, 0.56), CFrame.new(0, 0.05, 0.76), Color3.fromRGB(40, 44, 52):Lerp(topCol, 0.25), "Block")
+	elseif index % 7 == 3 then
+		cosmeticPiece(model, torso, "HiVisVest", Vector3.new(2.06, 1.30, 1.06), CFrame.new(0, 0.10, 0), HI_VIS, "Block")
+		cosmeticPiece(model, torso, "HiVisStripe", Vector3.new(2.08, 0.14, 1.08), CFrame.new(0, 0.05, 0), Color3.fromRGB(210, 212, 214), "Block")
 	end
 end
 
@@ -8201,7 +8422,7 @@ local function createPedRig(index: number, isChatNPC: boolean): Ped
 	local head = makeLimb(model, "Head", Vector3.new(1.2, 1.2, 1.2), skin)
 	local headMesh = Instance.new("SpecialMesh")
 	headMesh.MeshType = Enum.MeshType.Head
-	headMesh.Scale = Vector3.new(1.25, 1.25, 1.25)
+	headMesh.Scale = Vector3.new(1.0, 1.0, 1.0) -- classic head mesh renders ~1.2 studs: matches the player head
 	headMesh.Parent = head
 	head.CanCollide = true
 
@@ -8222,6 +8443,8 @@ local function createPedRig(index: number, isChatNPC: boolean): Ped
 	local rightArm = makeLimb(model, "RightArm", Vector3.new(0.85, 2.0, 0.85), topCol)
 	local leftLeg = makeLimb(model, "LeftLeg", Vector3.new(0.9, 2.0, 0.9), legCol)
 	local rightLeg = makeLimb(model, "RightLeg", Vector3.new(0.9, 2.0, 0.9), legCol)
+
+	buildPedOutfit(model, torso, head, leftArm, rightArm, leftLeg, rightLeg, index, skin, topCol, legCol)
 
 	local neck = makeMotor("Neck", torso, head, CFrame.new(0, 1.0, 0), CFrame.new(0, -0.6, 0))
 	local leftShoulder = makeMotor("LeftShoulder", torso, leftArm, CFrame.new(-1.4, 0.8, 0), CFrame.new(0, 0.8, 0))
@@ -8357,6 +8580,11 @@ local function createPedRig(index: number, isChatNPC: boolean): Ped
 		startleClock = -100,
 		sidestep = false,
 		snapAt = 0,
+		groundHitY = nil,
+		groundRayX = math.huge,
+		groundRayZ = math.huge,
+		groundRayAt = -100,
+		soleY = nil,
 		pauseTarget = nil,
 		pauseSeg = segIdx,
 		pauseDur = 0,
@@ -8785,6 +9013,98 @@ local function advanceStride(ped: Ped, dt: number)
 	end
 end
 
+--------------------------------------------------------------------------------
+-- MOD-25: Pedestrian ground snapping (fixes feet / lower legs sinking into pavements)
+-- Root cause: every placement used a formula height, "road centreline Y + 3.1". The torso
+-- centre sits exactly 3.0 studs above the soles (hip joint 1.0 below the torso centre, plus
+-- the 2.0-stud leg hanging 1.0 below the hip), so the soles landed at roadY + 0.1. But the
+-- town pavement slabs, kerbs and junction collars are 0.44 thick and sit ON the road deck,
+-- so their TOP is ~0.28-0.31 above the road: the soles were ~0.2 studs INSIDE the paving.
+-- Fleeing peds on grass used the terrain formula, which ignores the real sculpted Terrain,
+-- plinths and props.
+-- Fix: a throttled downward Workspace:Raycast finds the ACTUAL top surface under each
+-- pedestrian, and the torso is placed at hit.Y + ROOT_TO_SOLE so the soles rest on top.
+--------------------------------------------------------------------------------
+
+-- Vertical gap from the torso (PrimaryPart) centre down to the bottom of the legs.
+-- Measured from the rig itself so it stays correct if the leg size / hip joints ever change.
+local function measureRootToSole(ped: Ped): number
+	local hip = ped.leftHip
+	local leg = ped.leftLeg
+	-- Leg hangs straight down at rest: sole = torsoY + hip.C0.Y - hip.C1.Y - leg.Size.Y / 2
+	return -(hip.C0.Y - hip.C1.Y - leg.Size.Y * 0.5)
+end
+
+local SOLE_CLEARANCE = 0.02 -- tiny lift so soles never z-fight / kiss into the surface
+local GROUND_RAY_UP = 12 -- ray starts this far above the formula height
+local GROUND_RAY_LEN = 28 -- ...and travels straight down this far
+local GROUND_RAY_INTERVAL = 0.1 -- seconds between raycasts per pedestrian (throttle)
+local GROUND_RAY_MOVE = 0.35 -- ...or re-cast early once the ped moved this far (X/Z)
+local SOLE_RISE_RATE = 22 -- smoothing rate when stepping UP onto a kerb / collar
+local SOLE_FALL_RATE = 12 -- smoothing rate when stepping DOWN
+local FORMULA_ROOT_LIFT = 3.1 -- legacy placement offset used by every caller (surface + 3.1)
+
+local groundRayParams = RaycastParams.new()
+groundRayParams.FilterType = Enum.RaycastFilterType.Exclude
+groundRayParams.IgnoreWater = true
+groundRayParams.RespectCanCollide = true -- ignore purely visual, non-collidable parts
+
+-- Refreshed once per server frame: ignore pedestrians, traffic, player vans and player characters.
+local function refreshGroundRayFilter()
+	local exclude: { Instance } = { pedFolder }
+	for _, name in ipairs({ "TradesTraffic", "TradesPlayerVans", "TradesVan" }) do
+		local f = Workspace:FindFirstChild(name)
+		if f then
+			table.insert(exclude, f)
+		end
+	end
+	for _, child in ipairs(Workspace:GetChildren()) do
+		if child:IsA("Model") and child:GetAttribute("IsTradesVehicle") == true then
+			table.insert(exclude, child)
+		end
+	end
+	for _, plr in ipairs(Players:GetPlayers()) do
+		if plr.Character then
+			table.insert(exclude, plr.Character)
+		end
+	end
+	groundRayParams.FilterDescendantsInstances = exclude
+end
+
+-- Returns the world Y the pedestrian's TORSO centre should have so its soles rest on the real ground.
+-- approxRootY is the caller's formula height (surface estimate + 3.1).
+local function groundSnappedRootY(ped: Ped, x: number, z: number, approxRootY: number, dt: number, snap: boolean): number
+	local rootToSole = measureRootToSole(ped)
+	local approxGroundY = approxRootY - FORMULA_ROOT_LIFT
+	local now = os.clock()
+	local moved = math.sqrt((x - ped.groundRayX) ^ 2 + (z - ped.groundRayZ) ^ 2)
+	if snap or ped.groundRayAt < 0 or now - ped.groundRayAt >= GROUND_RAY_INTERVAL or moved >= GROUND_RAY_MOVE then
+		local origin = Vector3.new(x, approxGroundY + GROUND_RAY_UP, z)
+		local hit = Workspace:Raycast(origin, Vector3.new(0, -GROUND_RAY_LEN, 0), groundRayParams)
+		-- Reject implausible hits (e.g. a roof / canopy far above the street) and keep the formula.
+		if hit and math.abs(hit.Position.Y - approxGroundY) <= 6 then
+			ped.groundHitY = hit.Position.Y
+		else
+			ped.groundHitY = nil -- no hit / implausible hit: fall back to the formula height
+		end
+		ped.groundRayX, ped.groundRayZ, ped.groundRayAt = x, z, now
+	end
+
+	-- Target sole height: real surface if the ray hit, otherwise the old formula estimate.
+	local targetSole = if ped.groundHitY ~= nil then (ped.groundHitY :: number) else approxGroundY
+	targetSole += SOLE_CLEARANCE
+
+	local cur = ped.soleY
+	if snap or cur == nil or math.abs(targetSole - cur) > 4 then
+		cur = targetSole -- spawn / teleport / pooling recycle: place exactly
+	else
+		local rate = if targetSole > cur then SOLE_RISE_RATE else SOLE_FALL_RATE
+		cur += (targetSole - cur) * (1 - math.exp(-rate * dt))
+	end
+	ped.soleY = cur
+	return cur + rootToSole
+end
+
 local function placeSmooth(ped: Ped, pos: Vector3, dir: Vector3, dt: number, turnRate: number, hop: number?)
 	local flat = Vector3.new(dir.X, 0, dir.Z)
 	local cur = ped.faceYaw
@@ -8804,11 +9124,17 @@ local function placeSmooth(ped: Ped, pos: Vector3, dir: Vector3, dt: number, tur
 	local panic = if ped.state == "Flee" then 1 else 0
 	local c = math.cos(ped.stridePhase)
 	local bobAmp = (0.10 + 0.08 * panic) * amp
-	local bob = math.abs(c) * bobAmp - 0.5 * bobAmp
+	-- MOD-25: bob only rises from the contact height (was centred, dipping to -0.5 * bobAmp,
+	-- which pushed the soles into the ground on every stride).
+	local bob = math.abs(c) * bobAmp
 	local leanTarget = math.rad(10) * panic * amp + math.clamp((ped.speedSmooth - 9) / 6, 0, 1) * math.rad(4) * (1 - panic)
 	ped.lean += (leanTarget - ped.lean) * (1 - math.exp(-6 * dt))
 	local twist = math.rad(5) * math.sin(ped.stridePhase) * amp * (1 - 0.4 * panic)
-	ped.torso.CFrame = CFrame.new(pos + Vector3.new(0, bob + (hop or 0), 0))
+	-- MOD-25: snap the torso height to the real ground under (pos.X, pos.Z)
+	local snapped = os.clock() - ped.snapAt < 0.15
+	local rootY = groundSnappedRootY(ped, pos.X, pos.Z, pos.Y, dt, snapped)
+	ped.lastY = rootY
+	ped.torso.CFrame = CFrame.new(pos.X, rootY + bob + (hop or 0), pos.Z)
 		* CFrame.Angles(0, newYaw, 0)
 		* CFrame.Angles(0, twist, 0)
 		* CFrame.Angles(-ped.lean, 0, 0)
@@ -8897,6 +9223,7 @@ end
 
 RunService.Heartbeat:Connect(function(rawDt: number)
 	local dt = math.min(rawDt, 0.05)
+	refreshGroundRayFilter() -- MOD-25
 
 	local playerPositions: { Vector3 } = {}
 	for _, plr in ipairs(Players:GetPlayers()) do
@@ -9074,6 +9401,8 @@ RunService.Heartbeat:Connect(function(rawDt: number)
 			end
 		elseif ped.state == "Chat" then
 			-- MOD-19: chat nods / gestures are animated client-side at 60 FPS.
+			-- MOD-25: keep grounded on the real pavement (chat NPCs are never moved otherwise).
+			placeSmooth(ped, ped.homeCF.Position, ped.homeCF.LookVector, stepDt, 6)
 			ped.phase += stepDt * 3.2
 			ped.chatTimer -= stepDt
 			if ped.chatTimer <= 0 then
@@ -9188,12 +9517,12 @@ print(string.format("[Trades] PedestrianService ready: %d NPCs (%d chatting pair
 					<string name="Name">TrafficService</string>
 					<ProtectedString name="Source"><![CDATA[--!strict
 -- TrafficService.server.luau
--- Spawns 34 varied AI traffic vehicles driving along MapCatalog's 4,000 x 4,000 winding 3D roads
--- with smart player-proximity pooling, lane offsets, hill pitch, smooth junction turns,
--- reactive AI drivers (wrong-way & reckless-cutoff detection, horn blasts, rapid headlight
--- flashes, brake-light flare, emergency evasive swerves with tire screech & body roll,
--- emergency hard-braking, and high-speed panic loss-of-control spin-out crashes), plus full
--- 6-zone physics crash deconstruction via VehicleDamage.
+-- Spawns 34 varied AI traffic vehicles that follow simple, continuous loops around the
+-- 4,000 x 4,000 road network, each in its own UK left-hand lane at a steady cruising speed.
+-- Features: smart player-proximity pooling, smooth cornering, gentle straight-line spacing
+-- behind other NPC cars / player vans / players in the same lane, a stationary pose freeze
+-- (no side-to-side twitching while stopped), and crash deconstruction via VehicleDamage
+-- when a player van hits an NPC car at speed.
 
 local Debris = game:GetService("Debris")
 local Players = game:GetService("Players")
@@ -9329,6 +9658,7 @@ type TrafficCar = {
 	flashTimer: number,
 	poolCheckAccum: number,
 	blockedTimer: number,
+	routeBias: number, -- per-car route personality (deterministic junction choices)
 }
 
 local function weldPart(chassis: BasePart, part: BasePart)
@@ -9620,6 +9950,7 @@ end
 		flashTimer = 0,
 		poolCheckAccum = randRange(0, 0.6),
 		blockedTimer = 0,
+		routeBias = index * 0.731 + 0.17,
 	}
 end
 
@@ -9665,131 +9996,109 @@ local function applyTrafficDamageVisuals(car: TrafficCar, hitVel: Vector3)
 	VehicleDamage.WriteAttributes(car.model, d)
 end
 
+-- UK left-hand lane: NEGATIVE offset along the driver's right vector puts the car on the
+-- left side of the road relative to its direction of travel. Magnitude unchanged (half of
+-- half-width, capped at 10.5) so lane spacing on widened roads stays exactly as before.
+local LANE_SIDE = -1
+
 local function computeLaneOffset(halfWidth: number): number
-	return math.min(halfWidth * 0.50, 10.5)
+	return LANE_SIDE * math.min(halfWidth * 0.50, 10.5)
 end
 
-local function computeCarRoadCF(segIdx: number, segDir: number, t: number, extraLateral: number, rollRad: number): CFrame
+-- Unit right vector of a travel direction (falls back safely for straight-up tangents).
+local function rightOf(forward: Vector3): Vector3
+	local r = forward:Cross(Vector3.new(0, 1, 0))
+	return if r.Magnitude > 1e-4 then r.Unit else Vector3.new(1, 0, 0)
+end
+
+-- World position of the lane centre on a segment at parameter t (0 = startPos, 1 = endPos).
+local function lanePoint(segIdx: number, segDir: number, t: number): Vector3
 	local seg = segments[segIdx]
 	local pos = seg.startPos:Lerp(seg.endPos, math.clamp(t, 0, 1))
-	local forward = seg.tangent * segDir
-	local rightVec = forward:Cross(Vector3.new(0, 1, 0))
-	rightVec = if rightVec.Magnitude > 1e-4 then rightVec.Unit else Vector3.new(1, 0, 0)
-	local laneOffset = computeLaneOffset(seg.halfWidth) + extraLateral
-	local roadPos = pos + rightVec * laneOffset + Vector3.new(0, 2.35, 0)
-	local baseCF = CFrame.lookAt(roadPos, roadPos + forward)
-	if math.abs(rollRad) > 1e-4 then
-		return baseCF * CFrame.Angles(0, 0, rollRad)
-	end
-	return baseCF
+	return pos + rightOf(seg.tangent * segDir) * computeLaneOffset(seg.halfWidth) + Vector3.new(0, 2.35, 0)
 end
 
--- Exact road-spline-relative lane test so oncoming traffic in the opposite lane (even on curved
--- roads or wide carriageways) NEVER falsely brakes, yields, honks, or swerves for the player.
-local function evaluatePlayerInCarLane(
-	car: TrafficCar,
-	vanPos: Vector3,
-	vanVel: Vector3,
-	vanHalfW: number
-): (boolean, number, number)
-	local seg = segments[car.segIndex]
-	local segDir = car.segDir
-	local segStart = if segDir == 1 then seg.startPos else seg.endPos
-	local segEnd = if segDir == 1 then seg.endPos else seg.startPos
-	local segVec = segEnd - segStart
-	local segLen = math.max(1, segVec.Magnitude)
-	local segFwd = segVec / segLen
+local function computeCarRoadCF(segIdx: number, segDir: number, t: number): CFrame
+	local seg = segments[segIdx]
+	local forward = seg.tangent * segDir
+	local roadPos = lanePoint(segIdx, segDir, t)
+	return CFrame.lookAt(roadPos, roadPos + forward)
+end
 
-	-- Project vanPos onto the AI car's current road segment
-	local relStart = vanPos - segStart
-	local projAlong = relStart:Dot(segFwd)
-	local evalStart = segStart
-	local evalFwd = segFwd
-	local evalLen = segLen
-	local evalHalfW = seg.halfWidth
-
-	-- If the player is ahead of the current segment end, evaluate against the most-aligned
-	-- continuing road segment at the upcoming node so curves stay 100% accurate.
-	if projAlong > segLen then
-		local endNode = if segDir == 1 then seg.to else seg.from
-		local candidates = segmentsByNode[endNode]
-		if candidates then
-			local bestDot = 0.25
-			for _, idx in ipairs(candidates) do
-				if idx ~= car.segIndex then
-					local nSeg = segments[idx]
-					local nDir = if nSeg.from == endNode then 1 else -1
-					local nFwd = nSeg.tangent * nDir
-					local d = nFwd:Dot(segFwd)
-					if d > bestDot then
-						bestDot = d
-						evalStart = if nDir == 1 then nSeg.startPos else nSeg.endPos
-						evalFwd = nFwd
-						evalLen = math.max(1, nSeg.length)
-						evalHalfW = nSeg.halfWidth
-						projAlong = (vanPos - evalStart):Dot(evalFwd)
-					end
+-- Chooses the road a car takes after reaching `nodeId`. Deterministic (no random jitter):
+-- prefers carrying straight on, with a small per-car bias so different cars fan out onto
+-- different streets. Never picks the road it just came from unless that is a dead end,
+-- in which case it turns around (U-turn) and drives back in the opposite lane.
+local function chooseNextSegment(nodeId: string, currentIdx: number, prevDir: Vector3, bias: number): (number, number)
+	local list = segmentsByNode[nodeId]
+	local bestIdx: number? = nil
+	local bestDir = 1
+	local bestScore = -math.huge
+	local optionIndex = 0
+	if list then
+		for _, idx in ipairs(list) do
+			if idx ~= currentIdx then
+				local seg = segments[idx]
+				local dir = if seg.from == nodeId then 1 else -1
+				local dot = (seg.tangent * dir):Dot(prevDir)
+				-- Per-car, per-option bias in [-0.3, 0.3]; steady straights win unless the bias favours a turn.
+				local wobble = math.sin(bias * 12.9898 + idx * 78.233 + optionIndex * 3.7) * 0.3
+				optionIndex += 1
+				local score = dot + wobble
+				if score > bestScore then
+					bestScore = score
+					bestIdx = idx
+					bestDir = dir
 				end
 			end
 		end
 	end
-
-	local clampedAlong = math.clamp(projAlong, 0, evalLen)
-	local roadCentreAtVan = evalStart + evalFwd * clampedAlong
-	local segRight = evalFwd:Cross(Vector3.new(0, 1, 0))
-	segRight = if segRight.Magnitude > 1e-4 then segRight.Unit else Vector3.new(1, 0, 0)
-
-	-- Signed lateral offset from road centreline (+ = AI car's lane side, - = opposite lane)
-	local vanRoadOffset = (vanPos - roadCentreAtVan):Dot(segRight)
-	local aiLaneCentre = computeLaneOffset(evalHalfW) + car.swerveOffset
-	local latFromAi = vanRoadOffset - aiLaneCentre
-
-	local carHalfW = car.archetype.width * 0.5
-	local combinedHalfW = carHalfW + vanHalfW
-
-	-- True physical edge overlap between player van and AI car's current lane corridor
-	local playerInnerEdge = vanRoadOffset + vanHalfW
-	local aiInnerEdge = aiLaneCentre - carHalfW
-	local physicalOverlap = playerInnerEdge > (aiInnerEdge + 0.35)
-
-	-- Lateral velocity of the player moving TOWARD the AI car's lane (+segRight)
-	local latVelIntoLane = vanVel:Dot(segRight)
-
-	-- Strict opposite-lane immunity: if the player's centre is on the opposite side of the road
-	-- (vanRoadOffset <= 0.1) and they are not physically overlapping our car's envelope or
-	-- swerving hard across the centreline into our lane, ignore them completely.
-	if vanRoadOffset <= 0.1 and not physicalOverlap and latVelIntoLane < 4.5 then
-		return false, latFromAi, vanRoadOffset
+	if bestIdx then
+		return bestIdx, bestDir
 	end
-
-	-- Same-side or crossing check: only treat as in-lane if lateral separation is within the
-	-- true physical collision corridor (with a tiny 0.25-stud safety margin).
-	local inOwnLane = math.abs(latFromAi) < (combinedHalfW - 0.25)
-	return inOwnLane, latFromAi, vanRoadOffset
+	-- Dead end: reverse along the same road.
+	local cur = segments[currentIdx]
+	local reverseDir = if cur.to == nodeId then -1 else 1
+	return currentIdx, reverseDir
 end
 
-local function chooseNextSegment(nodeId: string, currentIdx: number, prevDir: Vector3): (number, number)
-	local list = segmentsByNode[nodeId]
-	if not list or #list == 0 then
-		return currentIdx, 1
-	end
-	local bestIdx = currentIdx
-	local bestDir = 1
-	local bestScore = -2
-	for _, idx in ipairs(list) do
-		if idx ~= currentIdx then
-			local seg = segments[idx]
-			local dir = if seg.from == nodeId then 1 else -1
-			local dot = (seg.tangent * dir):Dot(prevDir)
-			local score = dot + randRange(-0.35, 0.35)
-			if score > bestScore then
-				bestScore = score
-				bestIdx = idx
-				bestDir = dir
-			end
+-- Planned route for each car: the road it will take after its current one. Planned once so the
+-- look-ahead used for smooth cornering always matches the road the car actually turns onto.
+type Plan = { idx: number, dir: number }
+local plannedNext: { [TrafficCar]: Plan } = {}
+
+local function planNext(car: TrafficCar)
+	local seg = segments[car.segIndex]
+	local exitNode = if car.segDir == 1 then seg.to else seg.from
+	local idx, dir = chooseNextSegment(exitNode, car.segIndex, seg.tangent * car.segDir, car.routeBias)
+	plannedNext[car] = { idx = idx, dir = dir }
+end
+
+-- Walks `dist` studs forward along the car's route (current road, then its planned next road)
+-- and returns the lane-centre point there. Used to aim the car smoothly through corners.
+local function lanePointAhead(car: TrafficCar, dist: number): Vector3
+	local segIdx, segDir, t = car.segIndex, car.segDir, car.segT
+	for _ = 1, 4 do
+		local seg = segments[segIdx]
+		local len = math.max(1, seg.length)
+		local remaining = if segDir == 1 then (1 - t) * len else t * len
+		if dist <= remaining then
+			local nt = t + (dist / len) * segDir
+			return lanePoint(segIdx, segDir, nt)
 		end
+		dist -= remaining
+		local plan = plannedNext[car]
+		if segIdx == car.segIndex and plan then
+			segIdx, segDir = plan.idx, plan.dir
+		else
+			-- Beyond the planned road: keep straight on using the straightest continuation.
+			local s = segments[segIdx]
+			local exitNode = if segDir == 1 then s.to else s.from
+			segIdx, segDir = chooseNextSegment(exitNode, segIdx, s.tangent * segDir, car.routeBias)
+		end
+		t = if segDir == 1 then 0 else 1
 	end
-	return bestIdx, bestDir
+	return lanePoint(segIdx, segDir, t)
 end
 
 --------------------------------------------------------------------------------
@@ -9905,36 +10214,89 @@ for i = 1, TRAFFIC_COUNT do
 	end
 	local dir = if i % 2 == 0 then 1 else -1
 	local car = buildTrafficCar(i, segIdx, dir)
-	car.model:PivotTo(computeCarRoadCF(car.segIndex, car.segDir, car.segT, 0, 0))
+	car.model:PivotTo(computeCarRoadCF(car.segIndex, car.segDir, car.segT))
 	table.insert(trafficCars, car)
+	planNext(car) -- plan the first junction choice up front
 end
 
 --------------------------------------------------------------------------------
 -- Main Traffic Cruise, Proximity Pooling, Reactive Driving & Crash Simulation
 --------------------------------------------------------------------------------
 
+--------------------------------------------------------------------------------
+-- Main Loop: steady lane-following cruise, gentle same-lane spacing, crash handling
+--------------------------------------------------------------------------------
+
+-- Spacing tuning (studs, measured centre-to-centre along the car's heading)
+local FOLLOW_RANGE = 46 -- start easing off when something is this close ahead
+local STOP_GAP = 20 -- fully stop when the gap closes to this
+local SAME_LANE_LAT = 6.0 -- max sideways offset to count as "in my lane"
+local ACCEL_RATE = 14 -- studs/s^2 speeding up (gentle, natural pull-away)
+local BRAKE_RATE = 34 -- studs/s^2 slowing down for traffic ahead
+local STOPPED_SPEED = 0.5 -- below this the car is treated as stationary and its pose is frozen
+local LOOK_AHEAD_STUDS = 9 -- how far ahead the car aims, which rounds off junction corners
+
+-- Collects player vans (multiplayer: ElectriciansTradeVan / ElectriciansTradeVan_<UserId>) and
+-- player characters once per frame so every NPC checks against the same snapshot.
+type Obstacle = { pos: Vector3, halfW: number, look: Vector3? }
+local function collectPlayerObstacles(): { Obstacle }
+	local list: { Obstacle } = {}
+	for _, child in ipairs(Workspace:GetChildren()) do
+		if child:IsA("Model") and child:GetAttribute("IsTradesVehicle") == true then
+			local part = child.PrimaryPart or child:FindFirstChild("Chassis")
+			if part and part:IsA("BasePart") then
+				table.insert(list, { pos = part.Position, halfW = math.max(2.5, part.Size.X * 0.5), look = part.CFrame.LookVector })
+			end
+		end
+	end
+	for _, plr in ipairs(Players:GetPlayers()) do
+		local hrp = plr.Character and plr.Character:FindFirstChild("HumanoidRootPart")
+		if hrp and hrp:IsA("BasePart") then
+			table.insert(list, { pos = hrp.Position, halfW = 1.2, look = nil })
+		end
+	end
+	return list
+end
+
+local PED_BRAKE_RANGE = 50
+local PED_BRAKE_LAT = 7.2
+local function collectPedestrianPositions(): { Vector3 }
+	local list: { Vector3 } = {}
+	local folder = Workspace:FindFirstChild("TradesPedestrians")
+	if not folder then
+		return list
+	end
+	for _, child in ipairs(folder:GetChildren()) do
+		if child:IsA("Model") then
+			local part = child.PrimaryPart or child:FindFirstChild("Torso")
+			if part and part:IsA("BasePart") then
+				table.insert(list, part.Position)
+			end
+		end
+	end
+	return list
+end
+
 RunService.Heartbeat:Connect(function(rawDt: number)
 	local dt = math.min(rawDt, 0.05)
 	local now = os.clock()
 
-	local van = Workspace:FindFirstChild("ElectriciansTradeVan")
-	local vanChassis = if van and van:IsA("Model") then van.PrimaryPart else nil
-	local vanPos = if vanChassis then vanChassis.Position else nil
-	local vanVel = if vanChassis then vanChassis.AssemblyLinearVelocity else Vector3.zero
-	local vanSpeed = vanVel.Magnitude
-	local vanDir = if vanSpeed > 4 then vanVel / vanSpeed else Vector3.zero
-
-	-- Determine primary focus point for proximity pooling (player character or van)
-	local focusPos = vanPos
-	local focusDir = vanDir
-	if not focusPos then
-		for _, plr in ipairs(Players:GetPlayers()) do
-			local hrp = plr.Character and plr.Character:FindFirstChild("HumanoidRootPart") :: BasePart?
-			if hrp then
+	-- Primary focus point for proximity pooling (first player's van or character)
+	local focusPos: Vector3? = nil
+	local focusDir = Vector3.zero
+	local playerObstacles = collectPlayerObstacles()
+	local pedPositions = collectPedestrianPositions()
+	if #playerObstacles > 0 then
+		focusPos = playerObstacles[1].pos
+	end
+	for _, plr in ipairs(Players:GetPlayers()) do
+		local hrp = plr.Character and plr.Character:FindFirstChild("HumanoidRootPart")
+		if hrp and hrp:IsA("BasePart") then
+			if not focusPos then
 				focusPos = hrp.Position
-				focusDir = hrp.CFrame.LookVector
-				break
 			end
+			focusDir = hrp.CFrame.LookVector
+			break
 		end
 	end
 
@@ -9943,10 +10305,10 @@ RunService.Heartbeat:Connect(function(rawDt: number)
 			continue
 		end
 
+		-- Wrecked car: blink hazards, then respawn a fresh car elsewhere after a while
 		if car.crashed then
 			car.wreckTimer -= dt
 			car.hazardTimer += dt
-			-- Blink amber hazard lights on wrecked AI car
 			local blink = math.floor(car.hazardTimer * 2.5) % 2 == 0
 			local hazCol = if blink then Color3.fromRGB(255, 168, 28) else Color3.fromRGB(84, 34, 16)
 			if car.taillightL then
@@ -9959,19 +10321,22 @@ RunService.Heartbeat:Connect(function(rawDt: number)
 			local farEnough = not focusPos or (car.chassis.Position - focusPos).Magnitude > 900
 			if car.wreckTimer <= 0 or (farEnough and car.wreckTimer < 14) then
 				car.model:Destroy()
+				plannedNext[car] = nil
 				local newSeg, newDir = if focusPos
 					then pickPooledSegmentNear(focusPos, focusDir, i)
 					else (((i - 1) * 11) % #segments + 1), (if i % 2 == 0 then 1 else -1)
 				local fresh = buildTrafficCar(i, newSeg, newDir)
-				fresh.model:PivotTo(computeCarRoadCF(fresh.segIndex, fresh.segDir, fresh.segT, 0, 0))
+				fresh.model:PivotTo(computeCarRoadCF(fresh.segIndex, fresh.segDir, fresh.segT))
+				planNext(fresh)
 				trafficCars[i] = fresh
 			end
 			continue
 		end
 
-		local curPos = car.chassis.Position
-		local curLook = car.chassis.CFrame.LookVector
-		local curRight = car.chassis.CFrame.RightVector
+		local curCF = car.chassis.CFrame
+		local curPos = curCF.Position
+		local curLook = curCF.LookVector
+		local curRight = curCF.RightVector
 
 		-- Smart proximity pooling: recycle faraway cars cleanly ahead/around the player
 		car.poolCheckAccum += dt
@@ -9982,291 +10347,136 @@ RunService.Heartbeat:Connect(function(rawDt: number)
 				car.segIndex = newSeg
 				car.segDir = newDir
 				car.segT = randRange(0.15, 0.85)
-				car.swerveOffset = 0
-				car.targetSwerveOffset = 0
-				car.swerveRoll = 0
-				car.reactionState = "Cruise"
-				car.reactionTimer = 0
-				car.flashTimer = 0
 				car.speed = car.targetSpeed * 0.75
-				car.model:PivotTo(computeCarRoadCF(car.segIndex, car.segDir, car.segT, 0, 0))
+							car.model:PivotTo(computeCarRoadCF(car.segIndex, car.segDir, car.segT))
+				planNext(car)
 				continue
 			end
 		end
 
-		-- Direct crash collision with player's Trade Van!
-		if vanPos and vanChassis and (now - car.lastHitTime) > 0.35 then
-			local delta = vanPos - curPos
-			if math.abs(delta.Y) < 6 and delta.Magnitude < 12.8 then
-				local relVel = vanVel - (curLook * car.speed)
-				local impactSpeed = relVel.Magnitude
-				if impactSpeed >= 14 then
-					car.lastHitTime = now
-					car.crashed = true
-					car.wreckTimer = 22
-					car.chassis.Anchored = false
-					local localHit = car.chassis.CFrame:PointToObjectSpace(vanPos)
-					VehicleDamage.ApplyImpact(car.damage, localHit, car.chassis.Size * 0.5, impactSpeed * 1.15)
-					applyTrafficDamageVisuals(car, vanVel)
-					car.chassis.AssemblyLinearVelocity = vanVel * 0.65 + Vector3.new(0, 4, 0)
-					car.chassis.AssemblyAngularVelocity = Vector3.new(randRange(-2, 2), randRange(-4, 4), randRange(-2, 2))
-					pcall(function()
-						car.crashSound:Play()
-					end)
-					continue
-				end
-			end
-		end
-
-		-- Cooldowns
-		if car.reactionCooldown > 0 then
-			car.reactionCooldown -= dt
-		end
-		if car.hornCooldown > 0 then
-			car.hornCooldown -= dt
-		end
-
-		-- Exact road-relative lane evaluation for this AI car vs player van
-		local vanInOwnLane = false
-		local vanLaneLat = 999
-		if vanPos then
-			vanInOwnLane, vanLaneLat = evaluatePlayerInCarLane(car, vanPos, vanVel, 3.2)
-		end
-
-		-- Reactive AI driving: evaluate player van threat within 240 studs
-		if vanPos and car.reactionCooldown <= 0 then
-			local toVan = vanPos - curPos
-			local dist = toVan.Magnitude
-			if dist < 240 and dist > 0.5 and math.abs(toVan.Y) < 12 then
-				local fwdDist = toVan:Dot(curLook)
-				local closingSpeed = (curLook * car.speed - vanVel):Dot(toVan / dist)
-				local laneLat = vanLaneLat
-				local inOwnLane = vanInOwnLane
-
-				-- 1) Wrong-way / head-on oncoming player in AI car's lane
-				local isWrongWay = fwdDist > 8
-					and fwdDist < 155
-					and inOwnLane
-					and vanSpeed > 14
-					and vanDir:Dot(curLook) < -0.45
-					and closingSpeed > 22
-
-				-- 2) Reckless cutoff / high-speed close pass across AI car's path
-				local isRecklessCutoff = fwdDist > 4
-					and fwdDist < 68
-					and inOwnLane
-					and vanSpeed > 24
-					and closingSpeed > 18
-
-				if isWrongWay or isRecklessCutoff then
-					-- Always honk & flash headlights urgently!
-					car.flashTimer = 1.15 -- 3-4 rapid headlight flashes
-					if car.hornCooldown <= 0 then
-						car.hornCooldown = randRange(2.2, 4.0)
-						pcall(function()
-							car.hornSound:Play()
-						end)
-					end
-
-					-- Steer away from player toward the outer shoulder/verge (+right by default)
-					local dodgeSign = if laneLat <= 1.5 then 1 else -1
-
-					-- High-speed panic loss-of-control spin-out crash!
-					local highSpeedPanic = (closingSpeed > 66 or vanSpeed > 52)
-						and dist < 58
-						and inOwnLane
-					if highSpeedPanic and rand() < 0.42 then
-						car.lastHitTime = now
-						triggerPanicSpinout(car, vanVel, dodgeSign, closingSpeed)
-						continue
-					end
-
-					-- Otherwise choose between emergency evasive swerve or hard brake
-					if isWrongWay or closingSpeed > 36 or rand() < 0.72 then
-						car.reactionState = "Swerve"
-						car.reactionTimer = randRange(2.2, 3.0)
-						car.reactionCooldown = 1.6
-						car.targetSwerveOffset = dodgeSign * randRange(8.5, 13.0)
-						car.tireSmokeEmitter:Emit(6)
-						pcall(function()
-							car.screechSound:Play()
-						end)
-					else
-						car.reactionState = "HardBrake"
-						car.reactionTimer = randRange(1.6, 2.4)
-						car.reactionCooldown = 1.4
-						car.tireSmokeEmitter:Emit(5)
-					end
-				end
-			end
-		end
-
-		-- Update active reaction state & smooth lane recovery
-		if car.reactionTimer > 0 then
-			car.reactionTimer -= dt
-			if car.reactionTimer <= 0 then
-				car.reactionState = "Cruise"
-				car.targetSwerveOffset = 0
-			end
-		end
-
-		-- Smoothly lerp lateral swerve offset & body-roll lean
-		local swerveLerp = math.min(1, dt * (if car.reactionState == "Swerve" then 7.5 else 2.6))
-		local prevOffset = car.swerveOffset
-		car.swerveOffset += (car.targetSwerveOffset - car.swerveOffset) * swerveLerp
-		local latVel = (car.swerveOffset - prevOffset) / math.max(dt, 0.005)
-		local targetRoll = math.clamp(-latVel * 0.011, -0.14, 0.14)
-		car.swerveRoll += (targetRoll - car.swerveRoll) * math.min(1, dt * 8)
-
-		-- Headlight rapid flash visual (3-4 quick flashes)
-		if car.flashTimer > 0 then
-			car.flashTimer = math.max(0, car.flashTimer - dt)
-			local flashOn = math.floor(car.flashTimer * 7.5) % 2 == 0
-			local hlCol = if car.flashTimer <= 0 then HEADLIGHT_NORMAL elseif flashOn then HEADLIGHT_FLASH else HEADLIGHT_DIM
-			if car.headlightL and car.damage.FrontEngine >= 65 then
-				car.headlightL.Color = hlCol
-			end
-			if car.headlightR and car.damage.FrontEngine >= 65 then
-				car.headlightR.Color = hlCol
-			end
-		end
-
-		-- Responsive yielding & braking (52-stud lookahead) using exact road-relative lane corridor
-		-- so oncoming vehicles in the opposite lane NEVER trigger false braking or honking.
-		local blocked = false
-		local blockLatSigned = 0
-		if vanPos and vanInOwnLane then
-			local toVan = vanPos - curPos
-			local alongDist = toVan:Dot(curLook)
-			if alongDist > 0 and alongDist < 52 and math.abs(toVan.Y) < 8 then
-				blocked = true
-				blockLatSigned = vanLaneLat
-				if alongDist < 26 and car.hornCooldown <= 0 then
-					car.hornCooldown = randRange(3.0, 5.5)
-					pcall(function()
-						car.hornSound:Play()
-					end)
-				end
-			end
-		end
-
-		if not blocked then
-			for j, other in ipairs(trafficCars) do
-				if j ~= i and other.model.Parent then
-					local toOther = other.chassis.Position - curPos
-					local alongDist = toOther:Dot(curLook)
-					if alongDist > 0 and alongDist < 44 then
-						local latSigned = toOther:Dot(curRight)
-						local latDist = math.abs(latSigned)
-						local forwardDot = other.chassis.CFrame.LookVector:Dot(curLook)
-						if latDist < 6.2 and forwardDot > 0.55 then
-							blocked = true
-							blockLatSigned = latSigned
-							break
+		-- Direct crash collision with a player's Trade Van (unchanged behaviour)
+		local crashedNow = false
+		if (now - car.lastHitTime) > 0.35 then
+			for _, child in ipairs(Workspace:GetChildren()) do
+				if child:IsA("Model") and child:GetAttribute("IsTradesVehicle") == true then
+					local vanPart = child.PrimaryPart or child:FindFirstChild("Chassis")
+					if vanPart and vanPart:IsA("BasePart") then
+						local vanVel = vanPart.AssemblyLinearVelocity
+						local delta = vanPart.Position - curPos
+						if math.abs(delta.Y) < 6 and delta.Magnitude < 12.8 then
+							local impactSpeed = (vanVel - curLook * car.speed).Magnitude
+							if impactSpeed >= 14 then
+								car.lastHitTime = now
+								car.crashed = true
+								car.wreckTimer = 22
+								car.chassis.Anchored = false
+								local localHit = curCF:PointToObjectSpace(vanPart.Position)
+								VehicleDamage.ApplyImpact(car.damage, localHit, car.chassis.Size * 0.5, impactSpeed * 1.15)
+								applyTrafficDamageVisuals(car, vanVel)
+								car.chassis.AssemblyLinearVelocity = vanVel * 0.65 + Vector3.new(0, 4, 0)
+								car.chassis.AssemblyAngularVelocity = Vector3.new(randRange(-2, 2), randRange(-4, 4), randRange(-2, 2))
+								pcall(function()
+									car.crashSound:Play()
+								end)
+								crashedNow = true
+								break
+							end
 						end
 					end
 				end
 			end
 		end
+		if crashedNow then
+			continue
+		end
 
-		-- Responsive braking for any pedestrian directly ahead in the lane (50-stud lookahead)
-		local pedBlocked = false
-		local pedFolder = Workspace:FindFirstChild("TradesPedestrians")
-		if pedFolder then
-			for _, pedModel in ipairs(pedFolder:GetChildren()) do
-				if pedModel:IsA("Model") and pedModel.PrimaryPart then
-					local toPed = pedModel.PrimaryPart.Position - curPos
-					local alongDist = toPed:Dot(curLook)
-					local latDist = math.abs(toPed:Dot(curRight))
-					if alongDist > 0 and alongDist < 50 and latDist < 7.2 and math.abs(toPed.Y) < 8 then
-						pedBlocked = true
-						break
+		------------------------------------------------------------------------------
+		-- Gentle same-lane spacing: find the closest thing directly ahead IN OUR LANE.
+		-- Only straight-line slowing; never any sideways offset.
+		------------------------------------------------------------------------------
+		local nearestGap = math.huge
+		local blockedByNpc = false
+		local halfLen = car.archetype.length * 0.5
+
+		-- Other NPC cars: only those travelling the same way (dot > 0.5). A car facing us
+		-- head-on is never treated as a blocker, so two cars can never freeze nose-to-nose.
+		for j, other in ipairs(trafficCars) do
+			if j ~= i and other.model.Parent and not other.crashed then
+				local toOther = other.chassis.Position - curPos
+				local along = toOther:Dot(curLook)
+				if along > 0.5 and along < FOLLOW_RANGE and math.abs(toOther.Y) < 8 then
+					local lat = math.abs(toOther:Dot(curRight))
+					local sameWay = other.chassis.CFrame.LookVector:Dot(curLook) > 0.5
+					if lat < SAME_LANE_LAT and sameWay and along < nearestGap then
+						nearestGap = along
+						blockedByNpc = true
 					end
 				end
 			end
 		end
 
-		-- Static obstacle awareness: brake for buildings, barriers, walls or props directly ahead
-		if not pedBlocked then
-			local op = RaycastParams.new()
-			op.FilterType = Enum.RaycastFilterType.Exclude
-			local ignore: { Instance } = { car.model }
-			local city = Workspace:FindFirstChild("TradesCity")
-			local roads = city and city:FindFirstChild("Roads")
-			if roads then
-				table.insert(ignore, roads)
-			end
-			if Workspace.Terrain then
-				table.insert(ignore, Workspace.Terrain)
-			end
-			for _, n in ipairs({ "TradesTraffic", "TradesPedestrians", "TradesPlayerVans", "TradesVan" }) do
-				local f = Workspace:FindFirstChild(n)
-				if f then
-					table.insert(ignore, f)
+		-- Player vans and players on foot directly ahead in our lane
+		-- (ignore oncoming player vans safely travelling in the opposite lane on curves/junctions)
+		for _, ob in ipairs(playerObstacles) do
+			local toOb = ob.pos - curPos
+			local along = toOb:Dot(curLook)
+			if along > 0.5 and along < FOLLOW_RANGE and math.abs(toOb.Y) < 8 then
+				local lat = math.abs(toOb:Dot(curRight))
+				local oncomingOpposite = ob.look ~= nil and (ob.look:Dot(curLook) < -0.55) and (lat > (car.archetype.width * 0.5 + ob.halfW))
+				if not oncomingOpposite and lat < (car.archetype.width * 0.5 + ob.halfW + 0.5) and along < nearestGap then
+					nearestGap = along
+					blockedByNpc = false
 				end
-			end
-			-- Exclude all player Trade Vans (parented directly under Workspace as ElectriciansTradeVan[_<UserId>])
-			for _, child in ipairs(Workspace:GetChildren()) do
-				if child:IsA("Model") and child:GetAttribute("IsTradesVehicle") == true then
-					table.insert(ignore, child)
-				end
-			end
-			for _, pl in ipairs(Players:GetPlayers()) do
-				if pl.Character then
-					table.insert(ignore, pl.Character)
-				end
-			end
-			op.FilterDescendantsInstances = ignore
-			local origin = curPos + Vector3.new(0, 1.5, 0)
-			local hit = Workspace:Raycast(origin, curLook * 30, op)
-			if hit and hit.Instance and hit.Instance.CanCollide and math.abs(hit.Normal.Y) < 0.5 then
-				pedBlocked = true
 			end
 		end
 
-		-- Gentle realistic lateral yield/creep when blocked + 3-second anti-deadlock timeout
-		if blocked then
-			car.blockedTimer += dt
-			if car.blockedTimer > 0.9 and car.reactionState == "Cruise" then
-				car.targetSwerveOffset = if blockLatSigned <= 0 then 3.2 else -3.2
-			end
-			if car.blockedTimer >= 3.0 then
-				blocked = false
-				car.blockedTimer = 0
-				car.targetSwerveOffset = 0
-			end
-		else
-			car.blockedTimer = 0
-			if car.reactionState == "Cruise" then
-				car.targetSwerveOffset = 0
+		-- Pedestrians (TradesPedestrians) crossing or walking in our forward corridor:
+		-- direct emergency straight-line stop (zero lateral swerve/jitter, never passes through peds)
+		local pedInCorridor = false
+		local minPedBumperGap = math.huge
+		for _, pedPos in ipairs(pedPositions) do
+			local toPed = pedPos - curPos
+			local along = toPed:Dot(curLook)
+			if along > 0 and along < PED_BRAKE_RANGE and math.abs(toPed.Y) < 6 then
+				local lat = math.abs(toPed:Dot(curRight))
+				if lat < PED_BRAKE_LAT then
+					pedInCorridor = true
+					local bumperGap = along - halfLen
+					if bumperGap < minPedBumperGap then
+						minPedBumperGap = bumperGap
+					end
+				end
 			end
 		end
 
+		-- Target speed: immediate zero target for any pedestrian in corridor; otherwise gentle following
 		local desiredSpeed = car.targetSpeed
-		local decelRate = 98 -- crisp, responsive braking deceleration
-		if car.reactionState == "HardBrake" then
+		if pedInCorridor then
 			desiredSpeed = 0
-			decelRate = 124
-		elseif car.reactionState == "Swerve" then
-			desiredSpeed = car.targetSpeed * 0.52
-			decelRate = 54
-		elseif blocked then
-			desiredSpeed = 0
-		end
-		if pedBlocked then
-			desiredSpeed = 0
-			decelRate = math.max(decelRate, 40)
+		elseif nearestGap < FOLLOW_RANGE then
+			local gapFrac = math.clamp((nearestGap - STOP_GAP) / (FOLLOW_RANGE - STOP_GAP), 0, 1)
+			desiredSpeed = car.targetSpeed * gapFrac
 		end
 
-		if car.speed < desiredSpeed then
-			car.speed = math.min(desiredSpeed, car.speed + 18 * dt)
+		-- Deadlock guard: head-on cars are ignored above (same-way check), so two cars can never
+		-- freeze facing each other. Nothing else can hold a car still except a vehicle or player
+		-- genuinely sitting in its lane ahead, and it pulls away as soon as that clears.
+
+		-- Smooth acceleration / braking (hard emergency brake + <4 stud bumper hard-stop for peds)
+		if pedInCorridor and minPedBumperGap < 4 then
+			car.speed = 0
+		elseif car.speed < desiredSpeed then
+			car.speed = math.min(desiredSpeed, car.speed + ACCEL_RATE * dt)
 		else
-			car.speed = math.max(desiredSpeed, car.speed - decelRate * dt)
+			local activeBrakeRate = if pedInCorridor then 65 else BRAKE_RATE
+			car.speed = math.max(desiredSpeed, car.speed - activeBrakeRate * dt)
+		end
+		if car.speed < 0.05 then
+			car.speed = 0
 		end
 
-		-- Brake lights flare bright red when braking, swerving, or yielding
-		local braking = blocked or car.reactionState == "HardBrake" or car.reactionState == "Swerve"
-		local brakeCol = if braking then Color3.fromRGB(255, 34, 34) else Color3.fromRGB(164, 24, 24)
+		-- Brake lights glow brighter while slowing for traffic ahead
+		local brakeCol = if desiredSpeed < car.targetSpeed - 0.5 then Color3.fromRGB(255, 34, 34) else Color3.fromRGB(164, 24, 24)
 		if car.taillightL then
 			car.taillightL.Color = brakeCol
 		end
@@ -10274,22 +10484,50 @@ RunService.Heartbeat:Connect(function(rawDt: number)
 			car.taillightR.Color = brakeCol
 		end
 
-		-- Advance along road spline
+		------------------------------------------------------------------------------
+		-- Stationary freeze: when (nearly) stopped, keep the exact pose. No re-aiming,
+		-- no lateral drift, no side-to-side twitching.
+		------------------------------------------------------------------------------
+		if car.speed < STOPPED_SPEED then
+			car.chassis.AssemblyLinearVelocity = Vector3.zero
+			continue
+		end
+
+		-- Advance along the road spline
 		local seg = segments[car.segIndex]
 		local stepT = (car.speed * dt) / math.max(1, seg.length)
 		car.segT += stepT * car.segDir
 
-		if car.segT >= 1 then
-			car.segIndex, car.segDir = chooseNextSegment(seg.to, car.segIndex, seg.tangent * car.segDir)
-			car.segT = if car.segDir == 1 then 0 else 1
-		elseif car.segT <= 0 then
-			car.segIndex, car.segDir = chooseNextSegment(seg.from, car.segIndex, seg.tangent * car.segDir)
-			car.segT = if car.segDir == 1 then 0 else 1
+		if car.segT >= 1 or car.segT <= 0 then
+			-- Carry leftover distance onto the planned next road so speed stays perfectly even
+			local overshoot = if car.segT >= 1 then (car.segT - 1) * seg.length else -car.segT * seg.length
+			local plan = plannedNext[car]
+			if not plan then
+				planNext(car)
+				plan = plannedNext[car]
+			end
+			car.segIndex, car.segDir = plan.idx, plan.dir
+			local nextLen = math.max(1, segments[car.segIndex].length)
+			car.segT = if car.segDir == 1 then overshoot / nextLen else 1 - overshoot / nextLen
+			car.segT = math.clamp(car.segT, 0, 1)
+			planNext(car)
 		end
 
-		local targetCF = computeCarRoadCF(car.segIndex, car.segDir, car.segT, car.swerveOffset, car.swerveRoll)
-		local nextCF = car.chassis.CFrame:Lerp(targetCF, math.min(1, dt * 11))
-		car.model:PivotTo(nextCF)
+		-- Aim from the lane point at a point LOOK_AHEAD_STUDS ahead along the route, so the car
+		-- glides through corners and junctions instead of snapping to each straight segment.
+		local here = lanePoint(car.segIndex, car.segDir, car.segT)
+		local ahead = lanePointAhead(car, LOOK_AHEAD_STUDS)
+		local aim = ahead - here
+		local targetCF: CFrame
+		if aim.Magnitude > 0.05 then
+			targetCF = CFrame.lookAt(here, here + aim)
+		else
+			targetCF = computeCarRoadCF(car.segIndex, car.segDir, car.segT)
+		end
+
+		-- Frame-rate independent smoothing toward the target pose
+		local alpha = 1 - math.exp(-dt * 10)
+		car.model:PivotTo(curCF:Lerp(targetCF, alpha))
 		car.chassis.AssemblyLinearVelocity = curLook * car.speed
 	end
 end)
@@ -11828,11 +12066,15 @@ thinStrokeSafe(mapButton)
 
 local function refreshHudVisibility()
 	local hide = player:GetAttribute("TradesIntroOpen") == true or fullMapOpen
-	minimapFrame.Visible = not hide
+	-- SETTINGS: Phone > Settings > Minimap ("TradesSetting_Minimap", default true) hides only the
+	-- corner minimap + GPS info line; the [M] full map and the "Map [M]" pill keep working.
+	local minimapOff = player:GetAttribute("TradesSetting_Minimap") == false
+	minimapFrame.Visible = (not hide) and (not minimapOff)
 	mapButton.Visible = not hide
-	minimapInfo.Visible = not hide
+	minimapInfo.Visible = (not hide) and (not minimapOff)
 end
 player:GetAttributeChangedSignal("TradesIntroOpen"):Connect(refreshHudVisibility)
+player:GetAttributeChangedSignal("TradesSetting_Minimap"):Connect(refreshHudVisibility)
 refreshHudVisibility()
 
 --------------------------------------------------------------------------------
@@ -15947,7 +16189,13 @@ do -----------------------------------------------------------------------------
 --   * Custom rigs with no separate foot/leg parts fall back to a distance-based stride counter.
 --   * Landing from a jump plays one crisp landing step.
 -- The surface under the player (tarmac / indoor / grass) picks which clip set is used.
--- Clips whose SoundId is still "" in AudioManifest stay silent with zero console warnings.
+-- MOD-25: while Sound Guy's clips still have SoundId = "" (not uploaded yet), every step plays
+-- Roblox's built-in footstep sound rbxasset://sounds/action_footsteps_plastic.mp3 instead, which
+-- ships inside Studio / the client, so footsteps are audible right now. Each surface reshapes it
+-- (Tarmac crisp, Indoor tighter/lower, Grass softer) with small per-step pitch variation.
+-- As soon as a custom rbxassetid:// is pasted into AudioManifest.Footsteps for a surface, that
+-- surface automatically uses the custom clip. Roblox's default looping "Running" sound is muted
+-- only while this footstep player is active, so there is never silence and never a double echo.
 ------------------------------------------------------------------------------------
 local AudioManifest = require(Shared:WaitForChild("AudioManifest"))
 
@@ -15969,6 +16217,8 @@ type StepRig = {
 	right: FootTrack?,
 	wasAirborne: boolean,
 	fallbackDistance: number, -- stride accumulator used only when there are no foot parts
+	lastAnyStepAt: number, -- os.clock() of the last step played by either foot (MOD-25 safety cadence)
+	nextFallbackLeft: boolean, -- alternates feet when the safety cadence has to play a step
 }
 
 -- Tuning (edit these to taste)
@@ -16007,28 +16257,13 @@ local cachedHouseZone: BasePart? = nil
 --------------------------------------------------------------------------------
 -- Default Roblox walking sound: mute it and keep it muted
 --------------------------------------------------------------------------------
--- Only mute Roblox's built-in Running loop once at least one custom footstep SoundId is filled in
--- inside AudioManifest.Footsteps, so walking stays audible before you upload the .ogg files.
-local function hasAnyCustomFootstepId(): boolean
-	if not AudioManifest or not AudioManifest.Footsteps then
-		return false
-	end
-	for _, group in pairs(AudioManifest.Footsteps) do
-		if type(group) == "table" then
-			for _, entry in ipairs(group) do
-				if type(entry) == "table" and type(entry.SoundId) == "string" and entry.SoundId ~= "" then
-					return true
-				end
-			end
-		end
-	end
-	return false
-end
-
-local USE_CUSTOM_FOOTSTEPS = hasAnyCustomFootstepId()
+-- MOD-25: our foot-synced player is always active now (custom clips when uploaded, otherwise the
+-- built-in rbxasset:// footstep sound), so the default "Running" loop is always replaced by it.
+-- Set FOOTSTEPS_ENABLED = false to hand walking sounds back to Roblox's default Running loop.
+local FOOTSTEPS_ENABLED = true
 
 local function muteDefaultRunning(inst: Instance)
-	if not USE_CUSTOM_FOOTSTEPS then
+	if not FOOTSTEPS_ENABLED then
 		return
 	end
 	if inst:IsA("Sound") and inst.Name == "Running" then
@@ -16116,6 +16351,8 @@ local function setupCharacter(character: Model)
 		right = if right then makeFootTrack(right) else nil,
 		wasAirborne = false,
 		fallbackDistance = 0,
+		lastAnyStepAt = 0,
+		nextFallbackLeft = true,
 	}
 end
 
@@ -16165,21 +16402,50 @@ local function pickClip(surface: string): AudioManifest.AudioEntry?
 	if not list or #list == 0 then
 		return nil
 	end
-	local index = math.random(1, #list)
-	if #list > 1 and index == lastClipIndex[surface] then
+	-- MOD-25: only consider clips that actually have an uploaded SoundId.
+	local uploaded: { AudioManifest.AudioEntry } = {}
+	for _, entry in ipairs(list) do
+		if AudioManifest.HasSound(entry) then
+			table.insert(uploaded, entry)
+		end
+	end
+	if #uploaded == 0 then
+		return nil -- nothing uploaded for this surface yet: caller uses the built-in sound
+	end
+	local index = math.random(1, #uploaded)
+	if #uploaded > 1 and index == lastClipIndex[surface] then
 		-- Shift to a different clip so the same step never plays twice in a row.
-		index = (index % #list) + 1
+		index = (index % #uploaded) + 1
 	end
 	lastClipIndex[surface] = index
-	return list[index]
+	return uploaded[index]
 end
 
+-- MOD-25: built-in fallback footstep (ships with Roblox Studio / client, no upload needed).
+local BUILTIN_FOOTSTEP_ID = "rbxasset://sounds/action_footsteps_plastic.mp3"
+-- Per-surface shaping of the built-in step: pitch, volume, and RollOff (lower = tighter).
+local BUILTIN_SURFACE = {
+	Tarmac = { pitch = 1.04, volume = 0.55 }, -- crisp
+	Indoor = { pitch = 0.92, volume = 0.48 }, -- slightly tighter / lower
+	Grass = { pitch = 0.84, volume = 0.34 }, -- softer / muffled
+}
+local BUILTIN_STEP_SECONDS = 0.16 -- the plastic clip is a short loop; cut each step to one footfall
+local SAFETY_CADENCE = 0.9 -- seconds; if walking and no foot plant fired for this long, play a step
+
 -- speedBlend: 0 = slow walk, 1 = sprint. volumeBoost lifts landing steps slightly.
-local function playStep(rig: StepRig, footPart: BasePart, speedBlend: number, volumeBoost: number)
-	local entry = pickClip(getSurface(rig))
-	if not entry or not AudioManifest.HasSound(entry) then
-		return -- clip not uploaded yet: stay silent, no warnings
+-- Returns true if a step sound was actually started.
+-- SETTINGS: Phone > Settings > Footsteps writes LocalPlayer "TradesSetting_Footsteps" (default true).
+local function footstepsSettingOn(): boolean
+	return player:GetAttribute("TradesSetting_Footsteps") ~= false
+end
+
+local function playStep(rig: StepRig, footPart: BasePart, speedBlend: number, volumeBoost: number): boolean
+	if not footstepsSettingOn() then
+		return false -- muted by the player; Roblox's default "Running" loop stays muted too (no fallback echo)
 	end
+	local surface = getSurface(rig)
+	local entry = pickClip(surface)
+	local played = false
 	pcall(function()
 		-- Reuse one lightweight 3D Sound per foot instead of creating a new one every step.
 		local sound = footPart:FindFirstChild("TradesFootstep")
@@ -16194,15 +16460,41 @@ local function playStep(rig: StepRig, footPart: BasePart, speedBlend: number, vo
 			sound = s
 		end
 		local step = sound :: Sound
-		step.SoundId = entry.SoundId
-		step.PlaybackSpeed = PITCH_MIN + math.random() * (PITCH_MAX - PITCH_MIN)
-		step.Volume = entry.Volume * (0.8 + 0.3 * speedBlend) * volumeBoost
+		local jitter = PITCH_MIN + math.random() * (PITCH_MAX - PITCH_MIN)
+		local builtin = entry == nil
+		if entry then
+			-- Uploaded custom clip from AudioManifest
+			step.Looped = false
+			step.SoundId = entry.SoundId
+			step.PlaybackSpeed = jitter
+			step.Volume = entry.Volume * (0.8 + 0.3 * speedBlend) * volumeBoost
+		else
+			-- Built-in fallback, shaped per surface
+			local shape = BUILTIN_SURFACE[surface] or BUILTIN_SURFACE.Tarmac
+			step.SoundId = BUILTIN_FOOTSTEP_ID
+			step.Looped = true -- so Stop() can trim it to a single step
+			step.PlaybackSpeed = shape.pitch * jitter
+			step.Volume = shape.volume * (0.8 + 0.3 * speedBlend) * volumeBoost
+		end
 		step.TimePosition = 0
 		step:Play()
+		played = true
+		if builtin then
+			local token = os.clock()
+			step:SetAttribute("StepToken", token)
+			task.delay(BUILTIN_STEP_SECONDS / math.max(0.5, step.PlaybackSpeed), function()
+				if step.Parent and step:GetAttribute("StepToken") == token then
+					step:Stop()
+				end
+			end)
+		end
 	end)
+	if played then
+		rig.lastAnyStepAt = os.clock()
+	end
+	return played
 end
 
---------------------------------------------------------------------------------
 -- Foot-plant detection
 --------------------------------------------------------------------------------
 local function resetFootTrack(track: FootTrack)
@@ -16250,7 +16542,7 @@ end
 
 RunService:BindToRenderStep("TradesFootsteps", Enum.RenderPriority.Character.Value + 2, function(rawDt: number)
 	local rig = stepRig
-	if not rig or not rig.character.Parent or rig.humanoid.Health <= 0 then
+	if not FOOTSTEPS_ENABLED or not rig or not rig.character.Parent or rig.humanoid.Health <= 0 then
 		return
 	end
 	local dt = math.min(rawDt, 0.1)
@@ -16297,6 +16589,7 @@ RunService:BindToRenderStep("TradesFootsteps", Enum.RenderPriority.Character.Val
 			resetFootTrack(rig.right)
 		end
 		rig.fallbackDistance = 0
+		rig.lastAnyStepAt = now -- standing still / seated: no safety-cadence steps
 		return
 	end
 
@@ -16306,6 +16599,13 @@ RunService:BindToRenderStep("TradesFootsteps", Enum.RenderPriority.Character.Val
 		end
 		if updateFootTrack(rig.right, rig.root, debounce, now) then
 			playStep(rig, rig.right.part, speedBlend, 1)
+		end
+		-- MOD-25 safety cadence: guarantee an audible step even if a rig's foot swing never
+		-- triggers plant detection (unusual avatar / animation), alternating left / right.
+		if now - rig.lastAnyStepAt >= SAFETY_CADENCE then
+			local foot = if rig.nextFallbackLeft then rig.left.part else rig.right.part
+			rig.nextFallbackLeft = not rig.nextFallbackLeft
+			playStep(rig, foot, speedBlend, 1)
 		end
 	else
 		-- Fallback for custom avatars without separate feet/legs: one step per stride length.
@@ -16317,7 +16617,7 @@ RunService:BindToRenderStep("TradesFootsteps", Enum.RenderPriority.Character.Val
 	end
 end)
 
-print("[Trades] Foot-synced player footsteps ready (default Running loop muted).")
+print("[Trades] Foot-synced player footsteps ready (custom clips when uploaded, built-in footstep sound until then).")
 end
 ]]></ProtectedString>
 					</Properties>
@@ -19082,7 +19382,15 @@ do
 	motionBlur.Enabled = false
 end
 
+-- SETTINGS: Phone > Settings > Motion Blur writes LocalPlayer "TradesSetting_MotionBlur" (default true).
+local function motionBlurSettingOn(): boolean
+	return localPlayer:GetAttribute("TradesSetting_MotionBlur") ~= false
+end
+
 local function motionBlurEnabled(): boolean
+	if not motionBlurSettingOn() then
+		return false
+	end
 	local v = Lighting:GetAttribute(MB.Attribute)
 	if typeof(v) == "boolean" then
 		return v
@@ -19133,6 +19441,15 @@ end
 local prevLook: Vector3? = nil
 local prevCamPos: Vector3? = nil
 local blurSize = 0
+
+-- SETTINGS: when Motion Blur is switched Off, drop the blur to zero immediately.
+localPlayer:GetAttributeChangedSignal("TradesSetting_MotionBlur"):Connect(function()
+	if not motionBlurSettingOn() then
+		blurSize = 0
+		motionBlur.Size = 0
+		motionBlur.Enabled = false
+	end
+end)
 
 RunService:BindToRenderStep("TradesMotionBlur", Enum.RenderPriority.Camera.Value + 2, function(rawDt: number)
 	local cam = Workspace.CurrentCamera
@@ -19316,6 +19633,75 @@ local openPhoneToMessages = false
 local setOverlayVisible: (open: boolean) -> () -- LAUNCHER: animated phone show/hide
 local switchView: (view: PhoneView, animate: boolean?) -> () -- LAUNCHER forward declaration
 local renderLauncher: () -> () -- LAUNCHER forward declaration
+local renderLauncherSettings: () -> () -- SETTINGS forward declaration
+
+--------------------------------------------------------------------------------
+-- SETTINGS: Phone Settings app toggles. Each is a LocalPlayer attribute, On (true)
+-- by default. Only initialised when nil so a value set earlier is never overwritten.
+--------------------------------------------------------------------------------
+local SETTING_ATTRS = {
+	"TradesSetting_Crosshair",
+	"TradesSetting_MotionBlur",
+	"TradesSetting_Minimap",
+	"TradesSetting_UiSounds",
+	"TradesSetting_Footsteps",
+}
+for _, attr in ipairs(SETTING_ATTRS) do
+	if player:GetAttribute(attr) == nil then
+		player:SetAttribute(attr, true)
+	end
+end
+local function settingOn(attr: string): boolean
+	return player:GetAttribute(attr) ~= false
+end
+
+--------------------------------------------------------------------------------
+-- UI TAP SOUND: short iOS-like click for Phone buttons / navigation.
+-- Uses AudioManifest ui_click when a real asset id is set, otherwise the built-in
+-- rbxasset://sounds/clickfast.wav. A small pool of Sounds under SoundService is
+-- reused round-robin so rapid taps never clip each other or leak instances.
+--------------------------------------------------------------------------------
+local SoundService = game:GetService("SoundService")
+local TAP_POOL_SIZE = 4
+local tapPool: { Sound } = {}
+local tapPoolIndex = 0
+local TAP_PITCH: { [string]: number } = { tap = 1.18, open = 1.08, back = 0.94 }
+
+local function resolveTapSoundId(): string
+	local id = "rbxasset://sounds/clickfast.wav"
+	pcall(function()
+		local ui = (AudioManifest :: any).UI
+		local entry = ui and (ui.UiClick or ui.ui_click or ui.Click)
+		if entry and type(entry.SoundId) == "string" and string.find(entry.SoundId, "rbxassetid://", 1, true) and entry.SoundId ~= "rbxassetid://" then
+			id = entry.SoundId
+		end
+	end)
+	return id
+end
+
+local function playUiTap(kind: string?, force: boolean?)
+	if not force and player:GetAttribute("TradesSetting_UiSounds") == false then
+		return -- SETTINGS: UI Tap Sounds Off
+	end
+	pcall(function()
+		if #tapPool == 0 then
+			local id = resolveTapSoundId()
+			for i = 1, TAP_POOL_SIZE do
+				local s = Instance.new("Sound")
+				s.Name = "TradesPhoneTap" .. i
+				s.Volume = 0.25
+				s.SoundId = id
+				s.Parent = SoundService
+				tapPool[i] = s
+			end
+		end
+		tapPoolIndex = tapPoolIndex % TAP_POOL_SIZE + 1
+		local s = tapPool[tapPoolIndex]
+		s:Stop()
+		s.PlaybackSpeed = TAP_PITCH[kind or "tap"] or 1.18
+		SoundService:PlayLocalSound(s)
+	end)
+end
 
 --------------------------------------------------------------------------------
 -- ScreenGui
@@ -19336,7 +19722,7 @@ modalUnlocker.Size = UDim2.fromScale(1, 1)
 modalUnlocker.Position = UDim2.fromScale(0, 0)
 modalUnlocker.BackgroundTransparency = 1
 modalUnlocker.Text = ""
-modalUnlocker.Modal = true
+modalUnlocker.Modal = false -- enabled only while the Phone or Repair Modal is open
 modalUnlocker.AutoButtonColor = false
 modalUnlocker.Active = false
 modalUnlocker.Selectable = false
@@ -19535,7 +19921,7 @@ closeBtn.TextSize = 13
 closeBtn.TextColor3 = TEXT_MUTED
 closeBtn.Text = "✕"
 closeBtn.Parent = header
-closeBtn.Modal = true
+-- MOD-23: Modal removed (hidden Modal buttons kept the mouse unlocked; ModalUnlocker handles it)
 corner(closeBtn, 10)
 
 --------------------------------------------------------------------------------
@@ -19585,7 +19971,7 @@ branchToggleBtn.TextSize = 11
 branchToggleBtn.TextColor3 = ACCENT_AMBER
 branchToggleBtn.Text = "Branches ▾"
 branchToggleBtn.Parent = careerStrip
-branchToggleBtn.Modal = true
+-- MOD-23: Modal removed (hidden Modal buttons kept the mouse unlocked; ModalUnlocker handles it)
 corner(branchToggleBtn, 8)
 stroke(branchToggleBtn, 0.78, ACCENT_AMBER)
 
@@ -19661,7 +20047,7 @@ local function makeTabBtn(tabName: "Jobs" | "Tools" | "Messages", label: string)
 	b.Text = label
 	b.Parent = tabBar
 	corner(b, 8)
-	b.Modal = true
+	-- MOD-23: Modal removed (hidden Modal buttons kept the mouse unlocked; ModalUnlocker handles it)
 	tabButtons[tabName] = b
 	return b
 end
@@ -19726,7 +20112,7 @@ rmClose.TextSize = 12
 rmClose.TextColor3 = TEXT_MUTED
 rmClose.Text = "✕"
 rmClose.Parent = repairModal
-rmClose.Modal = true
+-- MOD-23: Modal removed (hidden Modal buttons kept the mouse unlocked; ModalUnlocker handles it)
 corner(rmClose, 8)
 
 local rmJobName = Instance.new("TextLabel")
@@ -19789,7 +20175,7 @@ rmActionBtn.TextSize = 14
 rmActionBtn.TextColor3 = Color3.fromRGB(16, 20, 28)
 rmActionBtn.Text = "Perform Step"
 rmActionBtn.Parent = repairModal
-rmActionBtn.Modal = true
+-- MOD-23: Modal removed (hidden Modal buttons kept the mouse unlocked; ModalUnlocker handles it)
 corner(rmActionBtn, 12)
 
 local rmStepHint = Instance.new("TextLabel")
@@ -19881,7 +20267,7 @@ local function renderBranchDrawer()
 		sub.Parent = btn
 
 		btn.MouseButton1Click:Connect(function()
-			AudioManifest.Play2D(AudioManifest.UI.Click)
+			playUiTap("tap")
 			if unlocked then
 				SelectBranchEvent:FireServer(b.id)
 				branchesExpanded = false
@@ -19985,7 +20371,7 @@ local function makeTrackButton(jobId: string, layoutOrder: number?): TextButton
 	b.BackgroundTransparency = 0.06
 	b.BorderSizePixel = 0
 	b.AutoButtonColor = true
-	b.Modal = true
+	-- MOD-23: Modal removed (hidden Modal buttons kept the mouse unlocked; ModalUnlocker handles it)
 	b.Font = Enum.Font.GothamBlack
 	b.TextSize = 12
 	b.TextColor3 = Color3.fromRGB(16, 20, 28)
@@ -19993,7 +20379,7 @@ local function makeTrackButton(jobId: string, layoutOrder: number?): TextButton
 	b.LayoutOrder = layoutOrder or 0
 	corner(b, 10)
 	b.MouseButton1Click:Connect(function()
-		AudioManifest.Play2D(AudioManifest.UI.Click)
+		playUiTap("tap")
 		seeAndMarkOnMap(jobId)
 	end)
 	return b
@@ -20027,7 +20413,7 @@ local function renderJobList()
 		row.BackgroundTransparency = if status.unlocked then 0.16 else 0.45
 		row.BorderSizePixel = 0
 		row.AutoButtonColor = true
-		row.Modal = true
+		-- MOD-23: Modal removed (hidden Modal buttons kept the mouse unlocked; ModalUnlocker handles it)
 		row.Text = ""
 		row.Parent = contentScroll
 		corner(row, 14)
@@ -20086,7 +20472,7 @@ local function renderJobList()
 		chevron.Parent = row
 
 		row.MouseButton1Click:Connect(function()
-			AudioManifest.Play2D(AudioManifest.UI.Click)
+			playUiTap("tap")
 			selectedJobId = job.id
 			contentScroll.CanvasPosition = Vector2.new(0, 0)
 			renderContent()
@@ -20120,7 +20506,7 @@ local function renderJobDetail(job: TradeJobsCatalog.TradeJobDef)
 	back.BackgroundColor3 = CARD_BG
 	back.BackgroundTransparency = 0.18
 	back.BorderSizePixel = 0
-	back.Modal = true
+	-- MOD-23: Modal removed (hidden Modal buttons kept the mouse unlocked; ModalUnlocker handles it)
 	back.Font = Enum.Font.GothamBold
 	back.TextSize = 12
 	back.TextColor3 = ACCENT_BLUE
@@ -20129,7 +20515,7 @@ local function renderJobDetail(job: TradeJobsCatalog.TradeJobDef)
 	corner(back, 9)
 	stroke(back, 0.8)
 	back.MouseButton1Click:Connect(function()
-		AudioManifest.Play2D(AudioManifest.UI.Click)
+		playUiTap("tap")
 		selectedJobId = nil
 		renderContent()
 	end)
@@ -20223,7 +20609,7 @@ local function renderJobDetail(job: TradeJobsCatalog.TradeJobDef)
 		apply.BackgroundColor3 = ACCENT_BLUE
 		apply.BackgroundTransparency = 0.06
 		apply.BorderSizePixel = 0
-		apply.Modal = true
+		-- MOD-23: Modal removed (hidden Modal buttons kept the mouse unlocked; ModalUnlocker handles it)
 		apply.Font = Enum.Font.GothamBlack
 		apply.TextSize = 13
 		apply.TextColor3 = TEXT_MAIN
@@ -20231,7 +20617,7 @@ local function renderJobDetail(job: TradeJobsCatalog.TradeJobDef)
 		apply.Parent = card
 		corner(apply, 11)
 		apply.MouseButton1Click:Connect(function()
-			AudioManifest.Play2D(AudioManifest.UI.Click)
+			playUiTap("tap")
 			AcceptJobEvent:FireServer(job.id)
 		end)
 	elseif not status.textArrived then
@@ -20329,7 +20715,7 @@ renderContent = function()
 			buyBtn.Font = Enum.Font.GothamBold
 			buyBtn.TextSize = 12
 			buyBtn.Parent = card
-			buyBtn.Modal = true
+			-- MOD-23: Modal removed (hidden Modal buttons kept the mouse unlocked; ModalUnlocker handles it)
 			corner(buyBtn, 10)
 
 			if owned then
@@ -20350,7 +20736,7 @@ renderContent = function()
 				if owned then
 					return
 				end
-				AudioManifest.Play2D(AudioManifest.UI.Click)
+				playUiTap("tap")
 				BuyToolEvent:FireServer(tool.id)
 			end)
 		end
@@ -20522,6 +20908,7 @@ local savedMouseIconEnabled: boolean? = nil
 function refreshOverlayCursor()
 	local want = phoneOpen or repairModalOpen
 	modalUnlocker.Visible = want
+	modalUnlocker.Modal = want -- released immediately on close (not after the close tween)
 	player:SetAttribute("RepairModalOpen", repairModalOpen)
 	player:SetAttribute("TradesPhoneOpen", phoneOpen) -- HUD-FIX alias
 	player:SetAttribute("TradesRepairModalOpen", repairModalOpen)
@@ -20552,6 +20939,9 @@ RunService.RenderStepped:Connect(function()
 	if phoneOpen or repairModalOpen then
 		if not modalUnlocker.Visible then
 			modalUnlocker.Visible = true
+		end
+		if not modalUnlocker.Modal then
+			modalUnlocker.Modal = true
 		end
 		if UserInputService.MouseBehavior ~= Enum.MouseBehavior.Default then
 			UserInputService.MouseBehavior = Enum.MouseBehavior.Default
@@ -20594,7 +20984,7 @@ local function setPhoneOpen(open: boolean)
 	branchDrawer.Visible = false
 	player:SetAttribute("PhoneOpen", open)
 	refreshOverlayCursor()
-	AudioManifest.Play2D(AudioManifest.UI.Click)
+	playUiTap(if open then "open" else "back")
 	if open then
 		-- LAUNCHER: Phone [P] always opens on the Home launcher (toast tap -> Messages)
 		switchView(if openPhoneToMessages then "Messages" else "Home", false)
@@ -20611,7 +21001,7 @@ closeBtn.MouseButton1Click:Connect(function()
 end)
 
 branchToggleBtn.MouseButton1Click:Connect(function()
-	AudioManifest.Play2D(AudioManifest.UI.Click)
+	playUiTap("tap")
 	branchesExpanded = not branchesExpanded
 	branchDrawer.Visible = branchesExpanded
 end)
@@ -20619,19 +21009,19 @@ end)
 jobsTabBtn.MouseButton1Click:Connect(function()
 	activeTab = "Jobs"
 	selectedJobId = nil
-	AudioManifest.Play2D(AudioManifest.UI.Click)
+	playUiTap("tap")
 	renderContent()
 end)
 
 toolsTabBtn.MouseButton1Click:Connect(function()
 	activeTab = "Tools"
-	AudioManifest.Play2D(AudioManifest.UI.Click)
+	playUiTap("tap")
 	renderContent()
 end)
 
 msgsTabBtn.MouseButton1Click:Connect(function()
 	activeTab = "Messages"
-	AudioManifest.Play2D(AudioManifest.UI.Click)
+	playUiTap("tap")
 	SyncPlayerStateEvent:FireServer("MarkMessagesRead")
 	for _, m in ipairs(state.messages) do
 		m.unread = false
@@ -20705,7 +21095,7 @@ refreshPillSlot()
 local PHONE_W = 392
 local PHONE_H = 620
 
-type PhoneView = "Home" | "Jobs" | "Messages" | "Tools" | "Career"
+type PhoneView = "Home" | "Jobs" | "Messages" | "Tools" | "Career" | "Settings"
 local currentView: PhoneView = "Home"
 local jobFilter = "All"
 
@@ -20840,7 +21230,7 @@ osLabel.Parent = statusBar
 local phoneCash = mkLabel(statusBar, "£650", 12, Enum.Font.GothamBlack, ACCENT_GREEN)
 phoneCash.Name = "CashPill"
 phoneCash.AnchorPoint = Vector2.new(1, 0)
-phoneCash.Position = UDim2.new(1, -58, 0, 14)
+phoneCash.Position = UDim2.new(1, -96, 0, 14)
 phoneCash.Size = UDim2.fromOffset(84, 24)
 phoneCash.BackgroundTransparency = 0.25
 phoneCash.BackgroundColor3 = Color3.fromRGB(20, 40, 32)
@@ -20848,23 +21238,14 @@ phoneCash.Parent = statusBar
 corner(phoneCash, 12)
 stroke(phoneCash, 0.7, ACCENT_GREEN)
 
-local phoneClose = Instance.new("TextButton")
-phoneClose.Name = "ClosePhone"
-phoneClose.AnchorPoint = Vector2.new(1, 0)
-phoneClose.Position = UDim2.new(1, -18, 0, 13)
-phoneClose.Size = UDim2.fromOffset(28, 26)
-phoneClose.BackgroundColor3 = CARD_BG
-phoneClose.BackgroundTransparency = 0.25
-phoneClose.BorderSizePixel = 0
-phoneClose.Font = Enum.Font.GothamBold
-phoneClose.TextSize = 14
-phoneClose.TextColor3 = TEXT_MAIN
-phoneClose.Text = "✕"
-phoneClose.Modal = true
-phoneClose.Parent = statusBar
-corner(phoneClose, 13)
-stroke(phoneClose, 0.8)
-addBubble(phoneClose)
+-- Top-right hint instead of an X button: [P] toggles the Phone, the home bar closes it too.
+local phoneCloseHint = mkLabel(statusBar, "P to close", 11, Enum.Font.GothamMedium, TEXT_MUTED)
+phoneCloseHint.Name = "CloseHint"
+phoneCloseHint.AnchorPoint = Vector2.new(1, 0)
+phoneCloseHint.Position = UDim2.new(1, -18, 0, 14)
+phoneCloseHint.Size = UDim2.fromOffset(70, 24)
+phoneCloseHint.TextXAlignment = Enum.TextXAlignment.Right
+phoneCloseHint.Parent = statusBar
 
 -- Home screen
 local homeScreen = Instance.new("Frame")
@@ -20875,6 +21256,75 @@ homeScreen.BackgroundTransparency = 1
 homeScreen.Parent = overlay
 local homeScale = ensureScale(homeScreen)
 
+--------------------------------------------------------------------------------
+-- LEVEL / TRADE RANK / XP hero card (Phone Home Screen). Bound to the real
+-- server progression fields synced by TradeBoardService: state.level, state.rank,
+-- state.xp, state.xpToNext. Updated from renderHome() via refreshHomeXp().
+--------------------------------------------------------------------------------
+local homeXpCard = Instance.new("Frame")
+homeXpCard.Name = "HomeLevelCard"
+homeXpCard.Position = UDim2.fromOffset(18, 34)
+homeXpCard.Size = UDim2.new(1, -36, 0, 62)
+homeXpCard.BackgroundColor3 = Color3.fromRGB(28, 34, 52)
+homeXpCard.BackgroundTransparency = 0.14
+homeXpCard.BorderSizePixel = 0
+homeXpCard.Parent = homeScreen
+corner(homeXpCard, 18)
+stroke(homeXpCard, 0.62, ACCENT_AMBER)
+local homeXpGradient = Instance.new("UIGradient")
+homeXpGradient.Color = ColorSequence.new(Color3.fromRGB(255, 255, 255), Color3.fromRGB(190, 200, 230))
+homeXpGradient.Rotation = 20
+homeXpGradient.Parent = homeXpCard
+
+local homeLevelBadge = mkLabel(homeXpCard, "1", 20, Enum.Font.GothamBlack, Color3.fromRGB(20, 18, 12))
+homeLevelBadge.Name = "LevelBadge"
+homeLevelBadge.Position = UDim2.fromOffset(12, 11)
+homeLevelBadge.Size = UDim2.fromOffset(40, 40)
+homeLevelBadge.BackgroundColor3 = ACCENT_AMBER
+homeLevelBadge.BackgroundTransparency = 0.04
+homeLevelBadge.Parent = homeXpCard
+corner(homeLevelBadge, 12)
+
+local homeRankLabel = mkLabel(homeXpCard, "Lv. 1 · Apprentice", 15, Enum.Font.GothamBlack, TEXT_MAIN)
+homeRankLabel.Position = UDim2.fromOffset(62, 8)
+homeRankLabel.Size = UDim2.new(1, -160, 0, 20)
+homeRankLabel.TextXAlignment = Enum.TextXAlignment.Left
+homeRankLabel.TextTruncate = Enum.TextTruncate.AtEnd
+homeRankLabel.Parent = homeXpCard
+
+local homeXpNums = mkLabel(homeXpCard, "0 / 100 XP", 11, Enum.Font.GothamBold, ACCENT_AMBER)
+homeXpNums.AnchorPoint = Vector2.new(1, 0)
+homeXpNums.Position = UDim2.new(1, -14, 0, 10)
+homeXpNums.Size = UDim2.fromOffset(96, 18)
+homeXpNums.TextXAlignment = Enum.TextXAlignment.Right
+homeXpNums.Parent = homeXpCard
+
+local homeXpTrack = Instance.new("Frame")
+homeXpTrack.Position = UDim2.fromOffset(62, 36)
+homeXpTrack.Size = UDim2.new(1, -76, 0, 10)
+homeXpTrack.BackgroundColor3 = Color3.fromRGB(12, 14, 20)
+homeXpTrack.BackgroundTransparency = 0.2
+homeXpTrack.BorderSizePixel = 0
+homeXpTrack.Parent = homeXpCard
+corner(homeXpTrack, 5)
+local homeXpFill = Instance.new("Frame")
+homeXpFill.Size = UDim2.fromScale(0, 1)
+homeXpFill.BackgroundColor3 = ACCENT_AMBER
+homeXpFill.BorderSizePixel = 0
+homeXpFill.Parent = homeXpTrack
+corner(homeXpFill, 5)
+local homeXpFillGradient = Instance.new("UIGradient")
+homeXpFillGradient.Color = ColorSequence.new(ACCENT_AMBER, Color3.fromRGB(255, 222, 130))
+homeXpFillGradient.Parent = homeXpFill
+
+local function refreshHomeXp()
+	local need = math.max(1, state.xpToNext)
+	homeLevelBadge.Text = tostring(state.level)
+	homeRankLabel.Text = string.format("Lv. %d · %s", state.level, state.rank)
+	homeXpNums.Text = string.format("%d / %d XP", state.xp, need)
+	homeXpFill.Size = UDim2.fromScale(math.clamp(state.xp / need, 0, 1), 1)
+end
+
 local greet = mkLabel(homeScreen, "TradeBoard", 22, Enum.Font.GothamBlack, TEXT_MAIN)
 greet.Position = UDim2.fromOffset(22, 4)
 greet.Size = UDim2.new(1, -44, 0, 28)
@@ -20883,14 +21333,14 @@ greet.Parent = homeScreen
 
 local widget = Instance.new("TextButton")
 widget.Name = "SummaryWidget"
-widget.Position = UDim2.fromOffset(18, 40)
-widget.Size = UDim2.new(1, -36, 0, 92)
+widget.Position = UDim2.fromOffset(18, 104)
+widget.Size = UDim2.new(1, -36, 0, 80)
 widget.BackgroundColor3 = CARD_BG
 widget.BackgroundTransparency = 0.22
 widget.BorderSizePixel = 0
 widget.Text = ""
 widget.AutoButtonColor = false
-widget.Modal = true
+-- MOD-23: Modal removed (hidden Modal buttons kept the mouse unlocked; ModalUnlocker handles it)
 widget.Parent = homeScreen
 corner(widget, 20)
 stroke(widget, 0.8)
@@ -20919,12 +21369,12 @@ widgetSub.Parent = widget
 
 local appGrid = Instance.new("Frame")
 appGrid.Name = "AppGrid"
-appGrid.Position = UDim2.fromOffset(18, 150)
-appGrid.Size = UDim2.new(1, -36, 0, 250)
+appGrid.Position = UDim2.fromOffset(18, 196)
+appGrid.Size = UDim2.new(1, -36, 0, 232)
 appGrid.BackgroundTransparency = 1
 appGrid.Parent = homeScreen
 local gridLayout = Instance.new("UIGridLayout")
-gridLayout.CellSize = UDim2.fromOffset(80, 112)
+gridLayout.CellSize = UDim2.fromOffset(80, 110) -- SETTINGS: 2 rows of 5 tiles (3 + 2)
 gridLayout.CellPadding = UDim2.fromOffset(10, 10)
 gridLayout.HorizontalAlignment = Enum.HorizontalAlignment.Center
 gridLayout.SortOrder = Enum.SortOrder.LayoutOrder
@@ -20949,7 +21399,7 @@ local function makeAppTile(view: PhoneView, label: string, glyph: string, top: C
 	btn.BackgroundTransparency = 0.08
 	btn.BorderSizePixel = 0
 	btn.Text = ""
-	btn.Modal = true
+	-- MOD-23: Modal removed (hidden Modal buttons kept the mouse unlocked; ModalUnlocker handles it)
 	btn.Parent = cell
 	corner(btn, 18)
 	stroke(btn, 0.62, Color3.fromRGB(255, 255, 255))
@@ -20995,6 +21445,8 @@ makeAppTile("Jobs", "Jobs", "JB", Color3.fromRGB(78, 156, 246), Color3.fromRGB(3
 makeAppTile("Messages", "Messages", "MSG", Color3.fromRGB(86, 214, 122), Color3.fromRGB(30, 150, 78), 2)
 makeAppTile("Tools", "Tools", "TL", Color3.fromRGB(245, 184, 46), Color3.fromRGB(120, 118, 130), 3)
 makeAppTile("Career", "Career", "CV", Color3.fromRGB(128, 112, 240), Color3.fromRGB(36, 150, 128), 4)
+makeAppTile("Settings", "Settings", "SET", Color3.fromRGB(142, 150, 164), Color3.fromRGB(62, 68, 80), 5)
+gridLayout.FillDirectionMaxCells = 3 -- 3 tiles on row 1, 2 centred on row 2
 
 -- App view (header + content)
 local appScreen = Instance.new("Frame")
@@ -21023,7 +21475,7 @@ homeBack.Font = Enum.Font.GothamBold
 homeBack.TextSize = 12
 homeBack.TextColor3 = ACCENT_BLUE
 homeBack.Text = "‹ Home"
-homeBack.Modal = true
+-- MOD-23: Modal removed (hidden Modal buttons kept the mouse unlocked; ModalUnlocker handles it)
 homeBack.Parent = appHeader
 corner(homeBack, 14)
 stroke(homeBack, 0.82)
@@ -21038,14 +21490,23 @@ appTitle.Parent = appHeader
 
 contentScroll.Parent = appScreen
 contentScroll.Position = UDim2.fromOffset(16, 44)
-contentScroll.Size = UDim2.new(1, -32, 1, -50)
+-- EMPTY-APP FIX: explicit pixel height (appScreen is PHONE_H-86 tall; header takes 44)
+-- instead of Scale-Y, and a manual CanvasSize driven by the UIListLayout below.
+contentScroll.Size = UDim2.new(1, -32, 0, PHONE_H - 86 - 50)
+contentScroll.AutomaticCanvasSize = Enum.AutomaticSize.None
+contentScroll.ScrollingDirection = Enum.ScrollingDirection.Y
+contentScroll.ZIndex = 2
+local function refreshContentCanvas()
+	contentScroll.CanvasSize = UDim2.fromOffset(0, contentList.AbsoluteContentSize.Y + 8)
+end
+contentList:GetPropertyChangedSignal("AbsoluteContentSize"):Connect(refreshContentCanvas)
 
 -- Career app hosts the existing career strip + branch drawer
 careerStrip.Parent = appScreen
-careerStrip.Position = UDim2.fromOffset(16, 46)
+careerStrip.Position = UDim2.fromOffset(16, 122)
 careerStrip.Size = UDim2.new(1, -32, 0, 64)
 branchDrawer.Parent = appScreen
-branchDrawer.Position = UDim2.fromOffset(16, 120)
+branchDrawer.Position = UDim2.fromOffset(16, 192)
 branchDrawer.Size = UDim2.new(1, -32, 0, 150)
 branchDrawer.Visible = false
 careerStrip.Visible = false
@@ -21056,8 +21517,8 @@ local careerExtras: { setVisible: (boolean) -> (), refresh: (boolean?) -> () }
 do
 	local extraScroll = Instance.new("ScrollingFrame")
 	extraScroll.Name = "CareerExtraScroll"
-	extraScroll.Position = UDim2.fromOffset(16, 276)
-	extraScroll.Size = UDim2.new(1, -32, 1, -284)
+	extraScroll.Position = UDim2.fromOffset(16, 348)
+	extraScroll.Size = UDim2.new(1, -32, 1, -354)
 	extraScroll.BackgroundTransparency = 1
 	extraScroll.BorderSizePixel = 0
 	extraScroll.ScrollBarThickness = 3
@@ -21154,7 +21615,7 @@ do
 	resetVanBtn.BackgroundColor3 = ACCENT_AMBER
 	resetVanBtn.BackgroundTransparency = 0.1
 	resetVanBtn.BorderSizePixel = 0
-	resetVanBtn.Modal = true
+	-- MOD-23: Modal removed (hidden Modal buttons kept the mouse unlocked; ModalUnlocker handles it)
 	resetVanBtn.Font = Enum.Font.GothamBlack
 	resetVanBtn.TextSize = 11
 	resetVanBtn.TextColor3 = Color3.fromRGB(18, 20, 26)
@@ -21170,7 +21631,7 @@ do
 	unstuckBtn.BackgroundColor3 = ACCENT_BLUE
 	unstuckBtn.BackgroundTransparency = 0.12
 	unstuckBtn.BorderSizePixel = 0
-	unstuckBtn.Modal = true
+	-- MOD-23: Modal removed (hidden Modal buttons kept the mouse unlocked; ModalUnlocker handles it)
 	unstuckBtn.Font = Enum.Font.GothamBlack
 	unstuckBtn.TextSize = 11
 	unstuckBtn.TextColor3 = TEXT_MAIN
@@ -21180,7 +21641,7 @@ do
 	addBubble(unstuckBtn, 1.04)
 
 	resetVanBtn.MouseButton1Click:Connect(function()
-		AudioManifest.Play2D(AudioManifest.UI.Click)
+		playUiTap("tap")
 		local ev = Remotes:FindFirstChild("RecoverVan")
 		if ev and ev:IsA("RemoteEvent") then
 			ev:FireServer()
@@ -21189,7 +21650,7 @@ do
 	end)
 
 	unstuckBtn.MouseButton1Click:Connect(function()
-		AudioManifest.Play2D(AudioManifest.UI.Click)
+		playUiTap("tap")
 		local ev = Remotes:FindFirstChild("RecoverPlayer")
 		if ev and ev:IsA("RemoteEvent") then
 			ev:FireServer()
@@ -21255,7 +21716,7 @@ do
 	lbRefreshBtn.BackgroundColor3 = Color3.fromRGB(255, 255, 255)
 	lbRefreshBtn.BackgroundTransparency = 0.88
 	lbRefreshBtn.BorderSizePixel = 0
-	lbRefreshBtn.Modal = true
+	-- MOD-23: Modal removed (hidden Modal buttons kept the mouse unlocked; ModalUnlocker handles it)
 	lbRefreshBtn.Font = Enum.Font.GothamBold
 	lbRefreshBtn.TextSize = 12
 	lbRefreshBtn.TextColor3 = TEXT_MAIN
@@ -21353,13 +21814,17 @@ do
 	end
 
 	lbRefreshBtn.MouseButton1Click:Connect(function()
-		AudioManifest.Play2D(AudioManifest.UI.Click)
+		playUiTap("tap")
 		fetchLeaderboard()
 	end)
 
 	careerExtras = {
 		setVisible = function(vis: boolean)
 			extraScroll.Visible = vis
+			local hero = appScreen:FindFirstChild("XPRankCard")
+			if hero and hero:IsA("GuiObject") then
+				hero.Visible = vis
+			end
 		end,
 		refresh = function(alsoFetchLeaderboard: boolean?)
 			local need = math.max(1, state.xpToNext)
@@ -21374,6 +21839,23 @@ do
 	}
 end
 
+-- LEVEL-UP: promote the Career XP/Rank card to a hero card at the top of the Career app.
+do
+	local hero = appScreen:FindFirstChild("XPRankCard", true)
+	if hero and hero:IsA("GuiObject") then
+		hero.Parent = appScreen
+		hero.LayoutOrder = 0
+		hero.Position = UDim2.fromOffset(16, 44)
+		hero.Size = UDim2.new(1, -32, 0, 70)
+		hero.Visible = false
+		local heroStroke = hero:FindFirstChildOfClass("UIStroke")
+		if heroStroke then
+			heroStroke.Color = ACCENT_AMBER
+			heroStroke.Transparency = 0.62
+		end
+	end
+end
+
 -- Bottom home indicator
 local homeIndicator = Instance.new("TextButton")
 homeIndicator.Name = "HomeIndicator"
@@ -21382,7 +21864,7 @@ homeIndicator.Position = UDim2.new(0.5, 0, 1, -6)
 homeIndicator.Size = UDim2.fromOffset(160, 26)
 homeIndicator.BackgroundTransparency = 1
 homeIndicator.Text = ""
-homeIndicator.Modal = true
+-- MOD-23: Modal removed (hidden Modal buttons kept the mouse unlocked; ModalUnlocker handles it)
 homeIndicator.Parent = overlay
 local indicatorBar = Instance.new("Frame")
 indicatorBar.AnchorPoint = Vector2.new(0.5, 0.5)
@@ -21491,6 +21973,7 @@ switchView = function(view: PhoneView, animate: boolean?)
 		branchDrawer.Visible = view == "Career"
 		careerExtras.setVisible(view == "Career")
 		contentScroll.Visible = view ~= "Career"
+		appScreen.Position = UDim2.fromOffset(0, 50)
 		if view == "Career" then
 			careerExtras.refresh(true)
 		end
@@ -21501,33 +21984,32 @@ switchView = function(view: PhoneView, animate: boolean?)
 		end
 	end
 	renderLauncher()
+	refreshContentCanvas()
+	task.defer(refreshContentCanvas)
 end
 
 for view, tile in pairs(appTiles) do
 	local v = view :: PhoneView
 	tile.button.MouseButton1Click:Connect(function()
-		AudioManifest.Play2D(AudioManifest.UI.Click)
+		playUiTap("open")
 		switchView(v)
 	end)
 end
 
 homeBack.MouseButton1Click:Connect(function()
-	AudioManifest.Play2D(AudioManifest.UI.Click)
+	playUiTap("back")
 	switchView("Home")
 end)
 
 homeIndicator.MouseButton1Click:Connect(function()
-	AudioManifest.Play2D(AudioManifest.UI.Click)
 	if currentView ~= "Home" then
+		playUiTap("back")
 		switchView("Home")
 	else
 		setPhoneOpen(false)
 	end
 end)
 
-phoneClose.MouseButton1Click:Connect(function()
-	setPhoneOpen(false)
-end)
 
 addBubble(phonePill, 1.05)
 
@@ -21557,7 +22039,7 @@ local function launcherButton(parent: Instance, name: string, text: string, bg: 
 	b.BackgroundTransparency = transparency or 0.06
 	b.BorderSizePixel = 0
 	b.AutoButtonColor = true
-	b.Modal = true
+	-- MOD-23: Modal removed (hidden Modal buttons kept the mouse unlocked; ModalUnlocker handles it)
 	b.Font = Enum.Font.GothamBlack
 	b.TextSize = 12
 	b.TextColor3 = fg
@@ -21624,7 +22106,7 @@ local function renderLauncherJobs()
 		corner(fb, 12)
 		stroke(fb, 0.82)
 		fb.MouseButton1Click:Connect(function()
-			AudioManifest.Play2D(AudioManifest.UI.Click)
+			playUiTap("tap")
 			jobFilter = f
 			renderLauncher()
 		end)
@@ -21704,7 +22186,7 @@ local function renderLauncherJobs()
 			b.Size = actionSize
 			addBubble(b, 1.03)
 			b.MouseButton1Click:Connect(function()
-				AudioManifest.Play2D(AudioManifest.UI.Click)
+				playUiTap("tap")
 				AcceptJobEvent:FireServer(job.id) -- does NOT pin GPS; customer text arrives in Messages
 			end)
 		elseif not status.textArrived then
@@ -21719,7 +22201,7 @@ local function renderLauncherJobs()
 			b.Size = actionSize
 			addBubble(b, 1.03)
 			b.MouseButton1Click:Connect(function()
-				AudioManifest.Play2D(AudioManifest.UI.Click)
+				playUiTap("tap")
 				switchView("Messages")
 			end)
 		end
@@ -21846,10 +22328,36 @@ local function renderLauncherMessages()
 			pin.LayoutOrder = 2
 			addBubble(pin, 1.03)
 			pin.MouseButton1Click:Connect(function()
-				AudioManifest.Play2D(AudioManifest.UI.Click)
+				playUiTap("tap")
 				seeAndMarkOnMap(msgJobId)
 			end)
 		end
+	end
+
+	-- Friendly empty state (e.g. before Dave's intro text arrives) instead of a blank list
+	if #state.messages == 0 then
+		local empty = Instance.new("Frame")
+		empty.Name = "MessagesEmpty"
+		empty.LayoutOrder = 1
+		empty.Size = UDim2.new(1, -6, 0, 96)
+		empty.BackgroundColor3 = CARD_BG
+		empty.BackgroundTransparency = 0.2
+		empty.BorderSizePixel = 0
+		empty.Parent = contentScroll
+		corner(empty, 16)
+		stroke(empty, 0.84)
+		local t = mkLabel(empty, "No messages yet", 14, Enum.Font.GothamBold, TEXT_MAIN)
+		t.Position = UDim2.fromOffset(16, 16)
+		t.Size = UDim2.new(1, -32, 0, 20)
+		t.TextXAlignment = Enum.TextXAlignment.Left
+		t.Parent = empty
+		local b = mkLabel(empty, "Apply to a gig in the Jobs app and customers will text you here.", 12, Enum.Font.GothamMedium, TEXT_MUTED)
+		b.Position = UDim2.fromOffset(16, 40)
+		b.Size = UDim2.new(1, -32, 0, 40)
+		b.TextXAlignment = Enum.TextXAlignment.Left
+		b.TextYAlignment = Enum.TextYAlignment.Top
+		b.TextWrapped = true
+		b.Parent = empty
 	end
 end
 
@@ -21897,7 +22405,7 @@ local function renderLauncherTools()
 			if isOwned then
 				return
 			end
-			AudioManifest.Play2D(AudioManifest.UI.Click)
+			playUiTap("tap")
 			BuyToolEvent:FireServer(tool.id)
 		end)
 	end
@@ -21956,10 +22464,142 @@ local function renderHome()
 end
 
 widget.MouseButton1Click:Connect(function()
-	AudioManifest.Play2D(AudioManifest.UI.Click)
+	playUiTap("tap")
 	local tv = widget:GetAttribute("TargetView")
 	switchView(if tv == "Messages" then "Messages" else "Jobs")
 end)
+
+--------------------------------------------------------------------------------
+-- SETTINGS app: iOS grouped glass list with animated toggle switches.
+-- Wrapped in do..end to stay well below Luau's local register limit.
+--------------------------------------------------------------------------------
+do
+	type SettingDef = { attr: string, label: string, sub: string }
+	local SETTINGS: { SettingDef } = {
+		{ attr = "TradesSetting_Crosshair", label = "Center Crosshair", sub = "5px center aim dot on foot" },
+		{ attr = "TradesSetting_MotionBlur", label = "Motion Blur", sub = "Subtle camera turn blur" },
+		{ attr = "TradesSetting_Minimap", label = "Minimap", sub = "Corner GPS radar while exploring" },
+		{ attr = "TradesSetting_UiSounds", label = "UI Tap Sounds", sub = "Subtle iOS clicks on Phone menus" },
+		{ attr = "TradesSetting_Footsteps", label = "Footsteps", sub = "Surface footsteps while walking" },
+	}
+	local TRACK_ON = Color3.fromRGB(52, 199, 89) -- iOS emerald green
+	local TRACK_OFF = Color3.fromRGB(58, 64, 76) -- dark frosted glass
+	local SWITCH_TWEEN = TweenInfo.new(0.18, Enum.EasingStyle.Quad, Enum.EasingDirection.Out)
+
+	-- Builds one 46x26 iOS switch inside `parent`; returns a function that animates it to a state.
+	local function makeSwitch(parent: Instance): (boolean, boolean) -> ()
+		local track = Instance.new("Frame")
+		track.Name = "SwitchTrack"
+		track.AnchorPoint = Vector2.new(1, 0.5)
+		track.Position = UDim2.new(1, -14, 0.5, 0)
+		track.Size = UDim2.fromOffset(46, 26)
+		track.BackgroundColor3 = TRACK_OFF
+		track.BorderSizePixel = 0
+		track.Parent = parent
+		corner(track, 13)
+		stroke(track, 0.78)
+
+		local knob = Instance.new("Frame")
+		knob.Name = "SwitchKnob"
+		knob.AnchorPoint = Vector2.new(0, 0.5)
+		knob.Position = UDim2.new(0, 2, 0.5, 0)
+		knob.Size = UDim2.fromOffset(22, 22)
+		knob.BackgroundColor3 = Color3.fromRGB(255, 255, 255)
+		knob.BorderSizePixel = 0
+		knob.ZIndex = 2
+		knob.Parent = track
+		corner(knob, 11)
+
+		return function(on: boolean, animate: boolean)
+			local knobGoal = if on then UDim2.new(1, -24, 0.5, 0) else UDim2.new(0, 2, 0.5, 0)
+			local trackGoal = if on then TRACK_ON else TRACK_OFF
+			if animate then
+				playTween(knob, "switch", SWITCH_TWEEN, { Position = knobGoal })
+				playTween(track, "switch", SWITCH_TWEEN, { BackgroundColor3 = trackGoal })
+			else
+				knob.Position = knobGoal
+				track.BackgroundColor3 = trackGoal
+			end
+		end
+	end
+
+	renderLauncherSettings = function()
+		local head = Instance.new("Frame")
+		head.Name = "SettingsHeader"
+		head.LayoutOrder = 0
+		head.Size = UDim2.new(1, -6, 0, 44)
+		head.BackgroundTransparency = 1
+		head.Parent = contentScroll
+		placeLabel(head, "Settings", UDim2.fromOffset(0, 0), UDim2.new(1, 0, 0, 24), 20, Enum.Font.GothamBlack, TEXT_MAIN)
+		local subL = placeLabel(head, "Changes apply immediately", UDim2.fromOffset(0, 25), UDim2.new(1, 0, 0, 16), 11, Enum.Font.GothamMedium, TEXT_MUTED)
+		subL.Text = "Changes apply immediately"
+
+		-- One grouped card holding all rows, separated by hairlines.
+		local group = Instance.new("Frame")
+		group.Name = "SettingsGroup"
+		group.LayoutOrder = 1
+		group.Size = UDim2.new(1, -6, 0, #SETTINGS * 58)
+		group.BackgroundColor3 = CARD_BG
+		group.BackgroundTransparency = 0.16
+		group.BorderSizePixel = 0
+		group.ClipsDescendants = true
+		group.Parent = contentScroll
+		corner(group, 16)
+		stroke(group, 0.84)
+
+		for i, def in ipairs(SETTINGS) do
+			local row = Instance.new("TextButton")
+			row.Name = "Setting_" .. def.attr
+			row.Position = UDim2.fromOffset(0, (i - 1) * 58)
+			row.Size = UDim2.new(1, 0, 0, 58)
+			row.BackgroundTransparency = 1
+			row.BorderSizePixel = 0
+			row.AutoButtonColor = false
+			row.Text = ""
+			row.Parent = group
+
+			placeLabel(row, def.label, UDim2.fromOffset(16, 10), UDim2.new(1, -86, 0, 20), 14, Enum.Font.GothamBold, TEXT_MAIN)
+			placeLabel(row, def.sub, UDim2.fromOffset(16, 31), UDim2.new(1, -86, 0, 16), 11, Enum.Font.GothamMedium, TEXT_MUTED)
+
+			if i < #SETTINGS then
+				local sep = Instance.new("Frame")
+				sep.Name = "Separator"
+				sep.AnchorPoint = Vector2.new(0, 1)
+				sep.Position = UDim2.new(0, 16, 1, 0)
+				sep.Size = UDim2.new(1, -16, 0, 1)
+				sep.BackgroundColor3 = Color3.fromRGB(255, 255, 255)
+				sep.BackgroundTransparency = 0.9
+				sep.BorderSizePixel = 0
+				sep.Parent = row
+			end
+
+			local setSwitch = makeSwitch(row)
+			setSwitch(settingOn(def.attr), false)
+
+			-- Keep the switch in sync if the attribute changes elsewhere.
+			local conn = player:GetAttributeChangedSignal(def.attr):Connect(function()
+				if row.Parent then
+					setSwitch(settingOn(def.attr), true)
+				end
+			end)
+			row.Destroying:Connect(function()
+				conn:Disconnect()
+			end)
+
+			-- Clicking the row (the switch sits inside it) toggles the attribute immediately.
+			row.MouseButton1Click:Connect(function()
+				local newValue = not settingOn(def.attr)
+				player:SetAttribute(def.attr, newValue)
+				setSwitch(newValue, true)
+				if def.attr == "TradesSetting_UiSounds" and newValue then
+					playUiTap("tap", true) -- crisp confirmation when turning sounds back On
+				else
+					playUiTap("tap")
+				end
+			end)
+		end
+	end
+end
 
 renderLauncher = function()
 	phoneCash.Text = string.format("£%d", state.cash)
@@ -21968,11 +22608,15 @@ renderLauncher = function()
 	renderCareerStrip()
 	updateBeacons()
 	renderHome()
+	refreshHomeXp()
+	careerExtras.refresh(false)
 
 	if currentView ~= "Home" and currentView ~= "Career" then
 		clearContent()
 		if currentView == "Jobs" then
 			renderLauncherJobs()
+		elseif currentView == "Settings" then
+			renderLauncherSettings()
 		elseif currentView == "Messages" then
 			renderLauncherMessages()
 		elseif currentView == "Tools" then
@@ -22177,11 +22821,7 @@ centerDot.Parent = crosshairGui
 local dotCorner = Instance.new("UICorner")
 dotCorner.CornerRadius = UDim.new(1, 0)
 dotCorner.Parent = centerDot
-local dotStroke = Instance.new("UIStroke")
-dotStroke.Color = Color3.fromRGB(0, 0, 0)
-dotStroke.Thickness = 1
-dotStroke.Transparency = 0.45
-dotStroke.Parent = centerDot
+-- MOD-23: no UIStroke / outline around the centre dot; Jake wants a clean plain dot.
 
 local function refreshCenterDot()
 	local show = player:GetAttribute("TradesIntroSeen") == true
@@ -22189,6 +22829,7 @@ local function refreshCenterDot()
 		and not phoneOpen
 		and not repairModalOpen
 		and player:GetAttribute("MapOpen") ~= true
+		and player:GetAttribute("TradesSetting_Crosshair") ~= false -- SETTINGS
 	if show then
 		local char = player.Character
 		local hum = if char then char:FindFirstChildOfClass("Humanoid") else nil
@@ -22202,7 +22843,29 @@ local function refreshCenterDot()
 end
 
 RunService.RenderStepped:Connect(refreshCenterDot)
+player:GetAttributeChangedSignal("TradesSetting_Crosshair"):Connect(refreshCenterDot)
 refreshCenterDot()
+
+--------------------------------------------------------------------------------
+-- MOD-23 Camera / mouse-lock fix
+-- Roblox bug: a GuiButton with Modal = true keeps unlocking the mouse even when an ancestor
+-- Frame is hidden, if the same ScreenGui contains a ScrollingFrame (this Phone has two:
+-- ContentScroll and CareerExtraScroll). The iOS launcher set Modal = true on the Phone's
+-- buttons, which all live inside PhoneOverlay (Visible = false while the Phone is closed),
+-- so the mouse stayed unlocked from spawn and the camera could not look around.
+-- Fix: only the dedicated ModalUnlocker (a direct child of TradesPhoneGui, Visible only while
+-- the Phone or the Mini-Repair Modal is open) may be Modal. Every other button in this GUI
+-- has Modal forced off, including buttons created later by the launcher renderers.
+--------------------------------------------------------------------------------
+local function enforceSingleModalUnlocker(inst: Instance)
+	if inst:IsA("GuiButton") and inst ~= modalUnlocker and inst.Modal then
+		inst.Modal = false
+	end
+end
+for _, d in ipairs(gui:GetDescendants()) do
+	enforceSingleModalUnlocker(d)
+end
+gui.DescendantAdded:Connect(enforceSingleModalUnlocker)
 
 player:SetAttribute("PhoneOpen", false)
 player:SetAttribute("TradesPhoneOpen", false)

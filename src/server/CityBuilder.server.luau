@@ -1574,94 +1574,191 @@ for i = 1, 24 do
 end
 
 --------------------------------------------------------------------------------
--- 5. Natural California / Pennsylvania Pine, Oak & Redwood Tree Groves (4,000 x 4,000)
+-- 5. British Trees: English Oak, Silver Birch, Scots Pine & Town Ornamental (4,000 x 4,000)
+-- Jailbreak-style stylised trees: round tapered trunks (vertical cylinders) sunk >= 4 studs
+-- below the LOWEST terrain under the trunk footprint, a root-flare collar at ground level,
+-- and layered rounded ball canopies that always overlap the trunk top or the tier below.
 --------------------------------------------------------------------------------
 
-local LEAF_GREENS = {
-	Color3.fromRGB(96, 118, 74), -- silvery Mediterranean olive
-	Color3.fromRGB(78, 108, 62), -- sunlit hillside olive
-	Color3.fromRGB(64, 96, 54), -- warm oak green
-	Color3.fromRGB(108, 126, 82), -- dry coastal sage-olive
+-- Natural British greens (deep woodland, mid oak, sunlit leaf, soft sage) - no neon / muddy tones
+local OAK_GREENS = {
+	Color3.fromRGB(52, 92, 44), -- deep woodland green
+	Color3.fromRGB(66, 108, 52), -- mid oak green
+	Color3.fromRGB(84, 124, 60), -- sunlit leaf green
 }
-
+local BIRCH_GREENS = {
+	Color3.fromRGB(104, 138, 70), -- light birch leaf
+	Color3.fromRGB(118, 148, 78), -- fresh spring green
+	Color3.fromRGB(92, 128, 66),
+}
 local PINE_GREENS = {
-	Color3.fromRGB(34, 68, 42),
-	Color3.fromRGB(42, 78, 46),
-	Color3.fromRGB(30, 58, 38),
+	Color3.fromRGB(38, 74, 48), -- deep Scots pine
+	Color3.fromRGB(46, 84, 52),
+	Color3.fromRGB(56, 92, 58), -- soft pine
+}
+local TOWN_GREENS = {
+	Color3.fromRGB(76, 116, 58),
+	Color3.fromRGB(90, 128, 64), -- soft sage
+	Color3.fromRGB(66, 106, 54),
 }
 
-local function addTree(x: number, z: number, isPine: boolean)
+local BARK = {
+	oak = Color3.fromRGB(86, 62, 42),
+	birch = Color3.fromRGB(226, 224, 216), -- pale silver bark
+	pine = Color3.fromRGB(112, 70, 46), -- warm Scots pine bark
+	town = Color3.fromRGB(98, 74, 52),
+}
+local TREE_MODEL_NAMES = { oak = "OakTree", birch = "BirchTree", pine = "PineTree", town = "TownTree" }
+
+-- Vertical round trunk/collar: Roblox cylinders run along local X, so roll 90 degrees about Z.
+local function addTrunkCylinder(
+	parent: Instance,
+	name: string,
+	diameter: number,
+	height: number,
+	baseCF: CFrame,
+	centreY: number,
+	colour: Color3,
+	material: Enum.Material,
+	canCollide: boolean
+): Part
+	local p = addPart(
+		parent,
+		name,
+		Vector3.new(height, diameter, diameter),
+		baseCF * CFrame.new(0, centreY, 0) * CFrame.Angles(0, 0, math.rad(90)),
+		colour,
+		material,
+		canCollide
+	)
+	p.Shape = Enum.PartType.Cylinder
+	return p
+end
+
+-- Rounded foliage cluster with a clamped aspect ratio (never a stretched pancake or spike).
+local function addCrown(
+	parent: Instance,
+	baseCF: CFrame,
+	offset: Vector3,
+	width: number,
+	heightRatio: number,
+	colour: Color3
+): Part
+	local h = width * math.clamp(heightRatio, 0.74, 1.0)
+	local p = addPart(parent, "Crown", Vector3.new(width, h, width), baseCF * CFrame.new(offset), colour, Enum.Material.SmoothPlastic, false)
+	p.Shape = Enum.PartType.Ball
+	return p
+end
+
+local function tint(c: Color3, delta: number): Color3
+	return Color3.new(math.clamp(c.R + delta * 0.6, 0, 1), math.clamp(c.G + delta, 0, 1), math.clamp(c.B + delta * 0.5, 0, 1))
+end
+
+local function addTree(x: number, z: number, kind: string, wasPine: boolean)
 	local y = MapCatalog.GetTerrainHeight(x, z)
-	local trunkH = if isPine then randRange(16, 26) else randRange(10, 17)
-	local crownW = if isPine then randRange(10, 15) else randRange(11, 18)
 	local cf = CFrame.new(x, y, z) * CFrame.Angles(0, math.rad(randRange(0, 360)), 0)
-	local barkCol = if isPine then Color3.fromRGB(84, 54, 36) else Color3.fromRGB(94, 68, 46)
-	local baseLeafCol = if isPine then pick(PINE_GREENS) else pick(LEAF_GREENS)
+	local barkCol = BARK[kind]
+	local barkMat = if kind == "birch" then Enum.Material.SmoothPlastic else Enum.Material.Wood
 
-	local treeModel = Instance.new("Model")
-	treeModel.Name = if isPine then "PineTree" else "OakTree"
-	treeModel.Parent = treesFolder
-
-	-- Tapered wooden trunk (lower base embedded 4 studs into terrain + slimmer upper trunk)
-	local baseW = if isPine then 2.6 else 2.3
-	local trunk = addPart(
-		treeModel,
-		"Trunk",
-		Vector3.new(baseW, trunkH * 0.62 + 4, baseW),
-		cf * CFrame.new(0, trunkH * 0.31 - 2, 0),
-		barkCol,
-		Enum.Material.Wood,
-		true
-	)
-	treeModel.PrimaryPart = trunk
-	addPart(
-		treeModel,
-		"UpperTrunk",
-		Vector3.new(baseW * 0.68, trunkH * 0.48, baseW * 0.68),
-		cf * CFrame.new(0, trunkH * 0.78, 0),
-		barkCol,
-		Enum.Material.Wood,
-		true
-	)
-
-	-- 2-3 angled upper branches
-	local branchCount = if isPine then 2 else 3
-	for b = 1, branchCount do
-		local ang = (b / branchCount) * math.pi * 2 + randRange(-0.4, 0.4)
-		local bLen = trunkH * randRange(0.28, 0.38)
-		local bY = trunkH * randRange(0.68, 0.86)
-		local bCF = cf * CFrame.new(0, bY, 0) * CFrame.Angles(0, ang, math.rad(randRange(32, 48))) * CFrame.new(0, bLen * 0.5, 0)
-		addPart(treeModel, "Branch", Vector3.new(0.85, bLen, 0.85), bCF, barkCol, Enum.Material.Wood, false)
+	-- Archetype proportions
+	local trunkH, baseD, crownW
+	if kind == "pine" then
+		trunkH, baseD, crownW = randRange(17, 25), randRange(1.9, 2.4), randRange(11, 14)
+	elseif kind == "birch" then
+		trunkH, baseD, crownW = randRange(15, 21), randRange(1.1, 1.4), randRange(8, 10.5)
+	elseif kind == "town" then
+		trunkH, baseD, crownW = randRange(8, 10.5), randRange(1.4, 1.7), randRange(8, 10)
+	else
+		trunkH, baseD, crownW = randRange(10, 14), randRange(2.4, 3.0), randRange(13, 17)
 	end
 
-	-- 4-5 layered, slightly offset irregular foliage clusters in varied natural UK greens
-	local clusterCount = if isPine then 4 else 5
-	for c = 1, clusterCount do
-		local cluster = Instance.new("Part")
-		cluster.Name = "Crown"
-		cluster.Shape = Enum.PartType.Ball
-		local scale = if c == 1 then 0.88 else randRange(0.56, 0.78)
-		local ox = if c == 1 then 0 else math.cos((c - 1) * 1.65) * crownW * randRange(0.22, 0.36)
-		local oz = if c == 1 then 0 else math.sin((c - 1) * 1.65) * crownW * randRange(0.22, 0.36)
-		local oy = if isPine
-			then trunkH * 0.58 + (c - 1) * (crownW * 0.34)
-			else trunkH + crownW * (if c == 1 then 0.36 else randRange(0.10, 0.34))
-		local wX = crownW * scale * randRange(0.9, 1.15)
-		local wY = crownW * scale * (if isPine then randRange(0.85, 1.05) else randRange(0.75, 0.98))
-		local wZ = crownW * scale * randRange(0.9, 1.15)
-		cluster.Size = Vector3.new(wX, wY, wZ)
-		cluster.CFrame = cf * CFrame.new(ox, oy, oz)
-		local shade = randRange(-10, 12) / 255
-		cluster.Color = Color3.new(
-			math.clamp(baseLeafCol.R + shade * 0.6, 0, 1),
-			math.clamp(baseLeafCol.G + shade, 0, 1),
-			math.clamp(baseLeafCol.B + shade * 0.5, 0, 1)
-		)
-		cluster.Material = Enum.Material.Grass
-		cluster.Anchored = true
-		cluster.CanCollide = false
-		cluster.Parent = treeModel
-		partCount += 1
+	local treeModel = Instance.new("Model")
+	treeModel.Name = TREE_MODEL_NAMES[kind]
+	treeModel.Parent = treesFolder
+
+	-- Slope-safe grounding: sink the trunk 4.5 studs below the LOWEST terrain within the flare footprint
+	local flareD = baseD * (if kind == "birch" then 1.7 else 1.55)
+	local lowY = y
+	for i = 0, 7 do
+		local a = i * math.pi * 0.25
+		lowY = math.min(lowY, MapCatalog.GetTerrainHeight(x + math.cos(a) * flareD * 0.5, z + math.sin(a) * flareD * 0.5))
+	end
+	local bottomY = math.min(lowY - y, 0) - 4.5 -- local Y (cf sits at terrain height y)
+
+	-- Main lower trunk (PrimaryPart "Trunk" kept for prop exclusion / collision rules)
+	local lowerTop = trunkH * (if kind == "pine" then 0.5 else 0.62)
+	local trunk = addTrunkCylinder(treeModel, "Trunk", baseD, lowerTop - bottomY, cf, (lowerTop + bottomY) * 0.5, barkCol, barkMat, true)
+	treeModel.PrimaryPart = trunk
+
+	-- Root flare collar straddling ground level (slightly wider, short)
+	addTrunkCylinder(treeModel, "RootFlare", flareD, 2.2, cf, -0.3, barkCol, barkMat, false)
+
+	-- Slimmer upper trunk rising into the canopy (overlaps the lower trunk by ~20% of trunkH)
+	local upperTop = if kind == "pine" then trunkH * 0.95 else trunkH + crownW * 0.12
+	local upperBot = lowerTop - trunkH * 0.18
+	addTrunkCylinder(
+		treeModel,
+		"UpperTrunk",
+		baseD * (if kind == "birch" then 0.72 else 0.66),
+		upperTop - upperBot,
+		cf,
+		(upperTop + upperBot) * 0.5,
+		barkCol,
+		barkMat,
+		true
+	)
+
+	if kind == "pine" then
+		-- Scots pine: 4 rounded, overlapping tiers shrinking toward the top (conical silhouette,
+		-- but every tier stays a rounded blob - no flat discs). Lowest tier starts around mid-trunk.
+		local base = pick(PINE_GREENS)
+		local tierY = trunkH * 0.56
+		local prevHalf = 0
+		for t = 1, 4 do
+			local w = crownW * (1.0 - (t - 1) * 0.2) * randRange(0.96, 1.04)
+			local hr = randRange(0.76, 0.86)
+			local half = w * hr * 0.5
+			if t > 1 then
+				tierY += prevHalf + half * 0.45 -- overlap ~55% of the new tier height with the tier below
+			end
+			local ox = if t == 1 then 0 else randRange(-0.35, 0.35)
+			local oz = if t == 1 then 0 else randRange(-0.35, 0.35)
+			addCrown(treeModel, cf, Vector3.new(ox, tierY, oz), w, hr, tint(base, (t - 1) * 0.018 + randRange(-0.012, 0.012)))
+			prevHalf = half
+		end
+	elseif kind == "birch" then
+		-- Silver birch: tall, airy, narrow crown of 3 overlapping balls threaded on the upper trunk
+		local base = pick(BIRCH_GREENS)
+		addCrown(treeModel, cf, Vector3.new(0, trunkH * 0.80, 0), crownW * 0.95, 1.0, base)
+		addCrown(treeModel, cf, Vector3.new(randRange(-0.6, 0.6), trunkH * 0.80 + crownW * 0.55, randRange(-0.6, 0.6)), crownW * 0.8, 1.0, tint(base, 0.03))
+		addCrown(treeModel, cf, Vector3.new(randRange(-1.6, 1.6), trunkH * 0.72, randRange(-1.6, 1.6)), crownW * 0.68, 0.95, tint(base, -0.03))
+	else
+		-- English oak / town ornamental: broad domed crown = central mass resting on the trunk top
+		-- plus 3 offset side/top clusters that overlap the central mass.
+		local base = pick(if kind == "town" then TOWN_GREENS else OAK_GREENS)
+		local coreY = trunkH + crownW * 0.22
+		addCrown(treeModel, cf, Vector3.new(0, coreY, 0), crownW * 0.92, 0.86, base)
+		local yaw0 = randRange(0, math.pi * 2)
+		for c = 1, 3 do
+			local a = yaw0 + (c - 1) * (math.pi * 2 / 3) + randRange(-0.3, 0.3)
+			local d = crownW * randRange(0.26, 0.32)
+			local oy = coreY + crownW * (if c == 3 then randRange(0.22, 0.30) else randRange(0.02, 0.12))
+			addCrown(
+				treeModel,
+				cf,
+				Vector3.new(math.cos(a) * d, oy, math.sin(a) * d),
+				crownW * randRange(0.62, 0.72),
+				randRange(0.84, 0.94),
+				tint(base, if c == 3 then 0.035 else randRange(-0.03, 0.02))
+			)
+		end
+	end
+
+	-- Pad the shared RNG so each placed tree consumes exactly as many draws as the old builder
+	-- (37 for old pines, 52 for old oaks): keeps the downstream tree placement sequence identical.
+	local used = if kind == "pine" then 23 elseif kind == "birch" then 9 else 23
+	for _ = used + 1, if wasPine then 37 else 52 do
+		rand()
 	end
 end
 
@@ -1676,8 +1773,19 @@ for _ = 1, 320 do
 		if not (math.abs(x + 175) < 42 and math.abs(z + 165) < 34)
 			and not (math.abs(x - 1695) < 34 and math.abs(z - 220) < 30)
 		then
+			-- Deterministic position hash (no RNG draws) picks the archetype, so the shared RNG stream
+			-- and therefore every tree position stays exactly as before.
 			local isPine = (district == "Pinecrest" or district == "RedwoodValley")
-			addTree(x, z, isPine)
+			local roll = (math.sin(x * 12.9898 + z * 78.233) * 43758.5453) % 1
+			local kind
+			if district == "Pinecrest" or district == "RedwoodValley" then
+				kind = if roll < 0.78 then "pine" else "birch"
+			elseif district == "Park" then
+				kind = if roll < 0.45 then "town" else (if roll < 0.75 then "oak" else "birch")
+			else
+				kind = if roll < 0.58 then "oak" elseif roll < 0.88 then "birch" else "pine"
+			end
+			addTree(x, z, kind, isPine)
 		end
 	end
 end

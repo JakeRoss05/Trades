@@ -111,6 +111,75 @@ local openPhoneToMessages = false
 local setOverlayVisible: (open: boolean) -> () -- LAUNCHER: animated phone show/hide
 local switchView: (view: PhoneView, animate: boolean?) -> () -- LAUNCHER forward declaration
 local renderLauncher: () -> () -- LAUNCHER forward declaration
+local renderLauncherSettings: () -> () -- SETTINGS forward declaration
+
+--------------------------------------------------------------------------------
+-- SETTINGS: Phone Settings app toggles. Each is a LocalPlayer attribute, On (true)
+-- by default. Only initialised when nil so a value set earlier is never overwritten.
+--------------------------------------------------------------------------------
+local SETTING_ATTRS = {
+	"TradesSetting_Crosshair",
+	"TradesSetting_MotionBlur",
+	"TradesSetting_Minimap",
+	"TradesSetting_UiSounds",
+	"TradesSetting_Footsteps",
+}
+for _, attr in ipairs(SETTING_ATTRS) do
+	if player:GetAttribute(attr) == nil then
+		player:SetAttribute(attr, true)
+	end
+end
+local function settingOn(attr: string): boolean
+	return player:GetAttribute(attr) ~= false
+end
+
+--------------------------------------------------------------------------------
+-- UI TAP SOUND: short iOS-like click for Phone buttons / navigation.
+-- Uses AudioManifest ui_click when a real asset id is set, otherwise the built-in
+-- rbxasset://sounds/clickfast.wav. A small pool of Sounds under SoundService is
+-- reused round-robin so rapid taps never clip each other or leak instances.
+--------------------------------------------------------------------------------
+local SoundService = game:GetService("SoundService")
+local TAP_POOL_SIZE = 4
+local tapPool: { Sound } = {}
+local tapPoolIndex = 0
+local TAP_PITCH: { [string]: number } = { tap = 1.18, open = 1.08, back = 0.94 }
+
+local function resolveTapSoundId(): string
+	local id = "rbxasset://sounds/clickfast.wav"
+	pcall(function()
+		local ui = (AudioManifest :: any).UI
+		local entry = ui and (ui.UiClick or ui.ui_click or ui.Click)
+		if entry and type(entry.SoundId) == "string" and string.find(entry.SoundId, "rbxassetid://", 1, true) and entry.SoundId ~= "rbxassetid://" then
+			id = entry.SoundId
+		end
+	end)
+	return id
+end
+
+local function playUiTap(kind: string?, force: boolean?)
+	if not force and player:GetAttribute("TradesSetting_UiSounds") == false then
+		return -- SETTINGS: UI Tap Sounds Off
+	end
+	pcall(function()
+		if #tapPool == 0 then
+			local id = resolveTapSoundId()
+			for i = 1, TAP_POOL_SIZE do
+				local s = Instance.new("Sound")
+				s.Name = "TradesPhoneTap" .. i
+				s.Volume = 0.25
+				s.SoundId = id
+				s.Parent = SoundService
+				tapPool[i] = s
+			end
+		end
+		tapPoolIndex = tapPoolIndex % TAP_POOL_SIZE + 1
+		local s = tapPool[tapPoolIndex]
+		s:Stop()
+		s.PlaybackSpeed = TAP_PITCH[kind or "tap"] or 1.18
+		SoundService:PlayLocalSound(s)
+	end)
+end
 
 --------------------------------------------------------------------------------
 -- ScreenGui
@@ -131,7 +200,7 @@ modalUnlocker.Size = UDim2.fromScale(1, 1)
 modalUnlocker.Position = UDim2.fromScale(0, 0)
 modalUnlocker.BackgroundTransparency = 1
 modalUnlocker.Text = ""
-modalUnlocker.Modal = true
+modalUnlocker.Modal = false -- enabled only while the Phone or Repair Modal is open
 modalUnlocker.AutoButtonColor = false
 modalUnlocker.Active = false
 modalUnlocker.Selectable = false
@@ -330,7 +399,7 @@ closeBtn.TextSize = 13
 closeBtn.TextColor3 = TEXT_MUTED
 closeBtn.Text = "✕"
 closeBtn.Parent = header
-closeBtn.Modal = true
+-- MOD-23: Modal removed (hidden Modal buttons kept the mouse unlocked; ModalUnlocker handles it)
 corner(closeBtn, 10)
 
 --------------------------------------------------------------------------------
@@ -380,7 +449,7 @@ branchToggleBtn.TextSize = 11
 branchToggleBtn.TextColor3 = ACCENT_AMBER
 branchToggleBtn.Text = "Branches ▾"
 branchToggleBtn.Parent = careerStrip
-branchToggleBtn.Modal = true
+-- MOD-23: Modal removed (hidden Modal buttons kept the mouse unlocked; ModalUnlocker handles it)
 corner(branchToggleBtn, 8)
 stroke(branchToggleBtn, 0.78, ACCENT_AMBER)
 
@@ -456,7 +525,7 @@ local function makeTabBtn(tabName: "Jobs" | "Tools" | "Messages", label: string)
 	b.Text = label
 	b.Parent = tabBar
 	corner(b, 8)
-	b.Modal = true
+	-- MOD-23: Modal removed (hidden Modal buttons kept the mouse unlocked; ModalUnlocker handles it)
 	tabButtons[tabName] = b
 	return b
 end
@@ -521,7 +590,7 @@ rmClose.TextSize = 12
 rmClose.TextColor3 = TEXT_MUTED
 rmClose.Text = "✕"
 rmClose.Parent = repairModal
-rmClose.Modal = true
+-- MOD-23: Modal removed (hidden Modal buttons kept the mouse unlocked; ModalUnlocker handles it)
 corner(rmClose, 8)
 
 local rmJobName = Instance.new("TextLabel")
@@ -584,7 +653,7 @@ rmActionBtn.TextSize = 14
 rmActionBtn.TextColor3 = Color3.fromRGB(16, 20, 28)
 rmActionBtn.Text = "Perform Step"
 rmActionBtn.Parent = repairModal
-rmActionBtn.Modal = true
+-- MOD-23: Modal removed (hidden Modal buttons kept the mouse unlocked; ModalUnlocker handles it)
 corner(rmActionBtn, 12)
 
 local rmStepHint = Instance.new("TextLabel")
@@ -676,7 +745,7 @@ local function renderBranchDrawer()
 		sub.Parent = btn
 
 		btn.MouseButton1Click:Connect(function()
-			AudioManifest.Play2D(AudioManifest.UI.Click)
+			playUiTap("tap")
 			if unlocked then
 				SelectBranchEvent:FireServer(b.id)
 				branchesExpanded = false
@@ -780,7 +849,7 @@ local function makeTrackButton(jobId: string, layoutOrder: number?): TextButton
 	b.BackgroundTransparency = 0.06
 	b.BorderSizePixel = 0
 	b.AutoButtonColor = true
-	b.Modal = true
+	-- MOD-23: Modal removed (hidden Modal buttons kept the mouse unlocked; ModalUnlocker handles it)
 	b.Font = Enum.Font.GothamBlack
 	b.TextSize = 12
 	b.TextColor3 = Color3.fromRGB(16, 20, 28)
@@ -788,7 +857,7 @@ local function makeTrackButton(jobId: string, layoutOrder: number?): TextButton
 	b.LayoutOrder = layoutOrder or 0
 	corner(b, 10)
 	b.MouseButton1Click:Connect(function()
-		AudioManifest.Play2D(AudioManifest.UI.Click)
+		playUiTap("tap")
 		seeAndMarkOnMap(jobId)
 	end)
 	return b
@@ -822,7 +891,7 @@ local function renderJobList()
 		row.BackgroundTransparency = if status.unlocked then 0.16 else 0.45
 		row.BorderSizePixel = 0
 		row.AutoButtonColor = true
-		row.Modal = true
+		-- MOD-23: Modal removed (hidden Modal buttons kept the mouse unlocked; ModalUnlocker handles it)
 		row.Text = ""
 		row.Parent = contentScroll
 		corner(row, 14)
@@ -881,7 +950,7 @@ local function renderJobList()
 		chevron.Parent = row
 
 		row.MouseButton1Click:Connect(function()
-			AudioManifest.Play2D(AudioManifest.UI.Click)
+			playUiTap("tap")
 			selectedJobId = job.id
 			contentScroll.CanvasPosition = Vector2.new(0, 0)
 			renderContent()
@@ -915,7 +984,7 @@ local function renderJobDetail(job: TradeJobsCatalog.TradeJobDef)
 	back.BackgroundColor3 = CARD_BG
 	back.BackgroundTransparency = 0.18
 	back.BorderSizePixel = 0
-	back.Modal = true
+	-- MOD-23: Modal removed (hidden Modal buttons kept the mouse unlocked; ModalUnlocker handles it)
 	back.Font = Enum.Font.GothamBold
 	back.TextSize = 12
 	back.TextColor3 = ACCENT_BLUE
@@ -924,7 +993,7 @@ local function renderJobDetail(job: TradeJobsCatalog.TradeJobDef)
 	corner(back, 9)
 	stroke(back, 0.8)
 	back.MouseButton1Click:Connect(function()
-		AudioManifest.Play2D(AudioManifest.UI.Click)
+		playUiTap("tap")
 		selectedJobId = nil
 		renderContent()
 	end)
@@ -1018,7 +1087,7 @@ local function renderJobDetail(job: TradeJobsCatalog.TradeJobDef)
 		apply.BackgroundColor3 = ACCENT_BLUE
 		apply.BackgroundTransparency = 0.06
 		apply.BorderSizePixel = 0
-		apply.Modal = true
+		-- MOD-23: Modal removed (hidden Modal buttons kept the mouse unlocked; ModalUnlocker handles it)
 		apply.Font = Enum.Font.GothamBlack
 		apply.TextSize = 13
 		apply.TextColor3 = TEXT_MAIN
@@ -1026,7 +1095,7 @@ local function renderJobDetail(job: TradeJobsCatalog.TradeJobDef)
 		apply.Parent = card
 		corner(apply, 11)
 		apply.MouseButton1Click:Connect(function()
-			AudioManifest.Play2D(AudioManifest.UI.Click)
+			playUiTap("tap")
 			AcceptJobEvent:FireServer(job.id)
 		end)
 	elseif not status.textArrived then
@@ -1124,7 +1193,7 @@ renderContent = function()
 			buyBtn.Font = Enum.Font.GothamBold
 			buyBtn.TextSize = 12
 			buyBtn.Parent = card
-			buyBtn.Modal = true
+			-- MOD-23: Modal removed (hidden Modal buttons kept the mouse unlocked; ModalUnlocker handles it)
 			corner(buyBtn, 10)
 
 			if owned then
@@ -1145,7 +1214,7 @@ renderContent = function()
 				if owned then
 					return
 				end
-				AudioManifest.Play2D(AudioManifest.UI.Click)
+				playUiTap("tap")
 				BuyToolEvent:FireServer(tool.id)
 			end)
 		end
@@ -1317,6 +1386,7 @@ local savedMouseIconEnabled: boolean? = nil
 function refreshOverlayCursor()
 	local want = phoneOpen or repairModalOpen
 	modalUnlocker.Visible = want
+	modalUnlocker.Modal = want -- released immediately on close (not after the close tween)
 	player:SetAttribute("RepairModalOpen", repairModalOpen)
 	player:SetAttribute("TradesPhoneOpen", phoneOpen) -- HUD-FIX alias
 	player:SetAttribute("TradesRepairModalOpen", repairModalOpen)
@@ -1347,6 +1417,9 @@ RunService.RenderStepped:Connect(function()
 	if phoneOpen or repairModalOpen then
 		if not modalUnlocker.Visible then
 			modalUnlocker.Visible = true
+		end
+		if not modalUnlocker.Modal then
+			modalUnlocker.Modal = true
 		end
 		if UserInputService.MouseBehavior ~= Enum.MouseBehavior.Default then
 			UserInputService.MouseBehavior = Enum.MouseBehavior.Default
@@ -1389,7 +1462,7 @@ local function setPhoneOpen(open: boolean)
 	branchDrawer.Visible = false
 	player:SetAttribute("PhoneOpen", open)
 	refreshOverlayCursor()
-	AudioManifest.Play2D(AudioManifest.UI.Click)
+	playUiTap(if open then "open" else "back")
 	if open then
 		-- LAUNCHER: Phone [P] always opens on the Home launcher (toast tap -> Messages)
 		switchView(if openPhoneToMessages then "Messages" else "Home", false)
@@ -1406,7 +1479,7 @@ closeBtn.MouseButton1Click:Connect(function()
 end)
 
 branchToggleBtn.MouseButton1Click:Connect(function()
-	AudioManifest.Play2D(AudioManifest.UI.Click)
+	playUiTap("tap")
 	branchesExpanded = not branchesExpanded
 	branchDrawer.Visible = branchesExpanded
 end)
@@ -1414,19 +1487,19 @@ end)
 jobsTabBtn.MouseButton1Click:Connect(function()
 	activeTab = "Jobs"
 	selectedJobId = nil
-	AudioManifest.Play2D(AudioManifest.UI.Click)
+	playUiTap("tap")
 	renderContent()
 end)
 
 toolsTabBtn.MouseButton1Click:Connect(function()
 	activeTab = "Tools"
-	AudioManifest.Play2D(AudioManifest.UI.Click)
+	playUiTap("tap")
 	renderContent()
 end)
 
 msgsTabBtn.MouseButton1Click:Connect(function()
 	activeTab = "Messages"
-	AudioManifest.Play2D(AudioManifest.UI.Click)
+	playUiTap("tap")
 	SyncPlayerStateEvent:FireServer("MarkMessagesRead")
 	for _, m in ipairs(state.messages) do
 		m.unread = false
@@ -1500,7 +1573,7 @@ refreshPillSlot()
 local PHONE_W = 392
 local PHONE_H = 620
 
-type PhoneView = "Home" | "Jobs" | "Messages" | "Tools" | "Career"
+type PhoneView = "Home" | "Jobs" | "Messages" | "Tools" | "Career" | "Settings"
 local currentView: PhoneView = "Home"
 local jobFilter = "All"
 
@@ -1635,7 +1708,7 @@ osLabel.Parent = statusBar
 local phoneCash = mkLabel(statusBar, "£650", 12, Enum.Font.GothamBlack, ACCENT_GREEN)
 phoneCash.Name = "CashPill"
 phoneCash.AnchorPoint = Vector2.new(1, 0)
-phoneCash.Position = UDim2.new(1, -58, 0, 14)
+phoneCash.Position = UDim2.new(1, -96, 0, 14)
 phoneCash.Size = UDim2.fromOffset(84, 24)
 phoneCash.BackgroundTransparency = 0.25
 phoneCash.BackgroundColor3 = Color3.fromRGB(20, 40, 32)
@@ -1643,23 +1716,14 @@ phoneCash.Parent = statusBar
 corner(phoneCash, 12)
 stroke(phoneCash, 0.7, ACCENT_GREEN)
 
-local phoneClose = Instance.new("TextButton")
-phoneClose.Name = "ClosePhone"
-phoneClose.AnchorPoint = Vector2.new(1, 0)
-phoneClose.Position = UDim2.new(1, -18, 0, 13)
-phoneClose.Size = UDim2.fromOffset(28, 26)
-phoneClose.BackgroundColor3 = CARD_BG
-phoneClose.BackgroundTransparency = 0.25
-phoneClose.BorderSizePixel = 0
-phoneClose.Font = Enum.Font.GothamBold
-phoneClose.TextSize = 14
-phoneClose.TextColor3 = TEXT_MAIN
-phoneClose.Text = "✕"
-phoneClose.Modal = true
-phoneClose.Parent = statusBar
-corner(phoneClose, 13)
-stroke(phoneClose, 0.8)
-addBubble(phoneClose)
+-- Top-right hint instead of an X button: [P] toggles the Phone, the home bar closes it too.
+local phoneCloseHint = mkLabel(statusBar, "P to close", 11, Enum.Font.GothamMedium, TEXT_MUTED)
+phoneCloseHint.Name = "CloseHint"
+phoneCloseHint.AnchorPoint = Vector2.new(1, 0)
+phoneCloseHint.Position = UDim2.new(1, -18, 0, 14)
+phoneCloseHint.Size = UDim2.fromOffset(70, 24)
+phoneCloseHint.TextXAlignment = Enum.TextXAlignment.Right
+phoneCloseHint.Parent = statusBar
 
 -- Home screen
 local homeScreen = Instance.new("Frame")
@@ -1670,6 +1734,75 @@ homeScreen.BackgroundTransparency = 1
 homeScreen.Parent = overlay
 local homeScale = ensureScale(homeScreen)
 
+--------------------------------------------------------------------------------
+-- LEVEL / TRADE RANK / XP hero card (Phone Home Screen). Bound to the real
+-- server progression fields synced by TradeBoardService: state.level, state.rank,
+-- state.xp, state.xpToNext. Updated from renderHome() via refreshHomeXp().
+--------------------------------------------------------------------------------
+local homeXpCard = Instance.new("Frame")
+homeXpCard.Name = "HomeLevelCard"
+homeXpCard.Position = UDim2.fromOffset(18, 34)
+homeXpCard.Size = UDim2.new(1, -36, 0, 62)
+homeXpCard.BackgroundColor3 = Color3.fromRGB(28, 34, 52)
+homeXpCard.BackgroundTransparency = 0.14
+homeXpCard.BorderSizePixel = 0
+homeXpCard.Parent = homeScreen
+corner(homeXpCard, 18)
+stroke(homeXpCard, 0.62, ACCENT_AMBER)
+local homeXpGradient = Instance.new("UIGradient")
+homeXpGradient.Color = ColorSequence.new(Color3.fromRGB(255, 255, 255), Color3.fromRGB(190, 200, 230))
+homeXpGradient.Rotation = 20
+homeXpGradient.Parent = homeXpCard
+
+local homeLevelBadge = mkLabel(homeXpCard, "1", 20, Enum.Font.GothamBlack, Color3.fromRGB(20, 18, 12))
+homeLevelBadge.Name = "LevelBadge"
+homeLevelBadge.Position = UDim2.fromOffset(12, 11)
+homeLevelBadge.Size = UDim2.fromOffset(40, 40)
+homeLevelBadge.BackgroundColor3 = ACCENT_AMBER
+homeLevelBadge.BackgroundTransparency = 0.04
+homeLevelBadge.Parent = homeXpCard
+corner(homeLevelBadge, 12)
+
+local homeRankLabel = mkLabel(homeXpCard, "Lv. 1 · Apprentice", 15, Enum.Font.GothamBlack, TEXT_MAIN)
+homeRankLabel.Position = UDim2.fromOffset(62, 8)
+homeRankLabel.Size = UDim2.new(1, -160, 0, 20)
+homeRankLabel.TextXAlignment = Enum.TextXAlignment.Left
+homeRankLabel.TextTruncate = Enum.TextTruncate.AtEnd
+homeRankLabel.Parent = homeXpCard
+
+local homeXpNums = mkLabel(homeXpCard, "0 / 100 XP", 11, Enum.Font.GothamBold, ACCENT_AMBER)
+homeXpNums.AnchorPoint = Vector2.new(1, 0)
+homeXpNums.Position = UDim2.new(1, -14, 0, 10)
+homeXpNums.Size = UDim2.fromOffset(96, 18)
+homeXpNums.TextXAlignment = Enum.TextXAlignment.Right
+homeXpNums.Parent = homeXpCard
+
+local homeXpTrack = Instance.new("Frame")
+homeXpTrack.Position = UDim2.fromOffset(62, 36)
+homeXpTrack.Size = UDim2.new(1, -76, 0, 10)
+homeXpTrack.BackgroundColor3 = Color3.fromRGB(12, 14, 20)
+homeXpTrack.BackgroundTransparency = 0.2
+homeXpTrack.BorderSizePixel = 0
+homeXpTrack.Parent = homeXpCard
+corner(homeXpTrack, 5)
+local homeXpFill = Instance.new("Frame")
+homeXpFill.Size = UDim2.fromScale(0, 1)
+homeXpFill.BackgroundColor3 = ACCENT_AMBER
+homeXpFill.BorderSizePixel = 0
+homeXpFill.Parent = homeXpTrack
+corner(homeXpFill, 5)
+local homeXpFillGradient = Instance.new("UIGradient")
+homeXpFillGradient.Color = ColorSequence.new(ACCENT_AMBER, Color3.fromRGB(255, 222, 130))
+homeXpFillGradient.Parent = homeXpFill
+
+local function refreshHomeXp()
+	local need = math.max(1, state.xpToNext)
+	homeLevelBadge.Text = tostring(state.level)
+	homeRankLabel.Text = string.format("Lv. %d · %s", state.level, state.rank)
+	homeXpNums.Text = string.format("%d / %d XP", state.xp, need)
+	homeXpFill.Size = UDim2.fromScale(math.clamp(state.xp / need, 0, 1), 1)
+end
+
 local greet = mkLabel(homeScreen, "TradeBoard", 22, Enum.Font.GothamBlack, TEXT_MAIN)
 greet.Position = UDim2.fromOffset(22, 4)
 greet.Size = UDim2.new(1, -44, 0, 28)
@@ -1678,14 +1811,14 @@ greet.Parent = homeScreen
 
 local widget = Instance.new("TextButton")
 widget.Name = "SummaryWidget"
-widget.Position = UDim2.fromOffset(18, 40)
-widget.Size = UDim2.new(1, -36, 0, 92)
+widget.Position = UDim2.fromOffset(18, 104)
+widget.Size = UDim2.new(1, -36, 0, 80)
 widget.BackgroundColor3 = CARD_BG
 widget.BackgroundTransparency = 0.22
 widget.BorderSizePixel = 0
 widget.Text = ""
 widget.AutoButtonColor = false
-widget.Modal = true
+-- MOD-23: Modal removed (hidden Modal buttons kept the mouse unlocked; ModalUnlocker handles it)
 widget.Parent = homeScreen
 corner(widget, 20)
 stroke(widget, 0.8)
@@ -1714,12 +1847,12 @@ widgetSub.Parent = widget
 
 local appGrid = Instance.new("Frame")
 appGrid.Name = "AppGrid"
-appGrid.Position = UDim2.fromOffset(18, 150)
-appGrid.Size = UDim2.new(1, -36, 0, 250)
+appGrid.Position = UDim2.fromOffset(18, 196)
+appGrid.Size = UDim2.new(1, -36, 0, 232)
 appGrid.BackgroundTransparency = 1
 appGrid.Parent = homeScreen
 local gridLayout = Instance.new("UIGridLayout")
-gridLayout.CellSize = UDim2.fromOffset(80, 112)
+gridLayout.CellSize = UDim2.fromOffset(80, 110) -- SETTINGS: 2 rows of 5 tiles (3 + 2)
 gridLayout.CellPadding = UDim2.fromOffset(10, 10)
 gridLayout.HorizontalAlignment = Enum.HorizontalAlignment.Center
 gridLayout.SortOrder = Enum.SortOrder.LayoutOrder
@@ -1744,7 +1877,7 @@ local function makeAppTile(view: PhoneView, label: string, glyph: string, top: C
 	btn.BackgroundTransparency = 0.08
 	btn.BorderSizePixel = 0
 	btn.Text = ""
-	btn.Modal = true
+	-- MOD-23: Modal removed (hidden Modal buttons kept the mouse unlocked; ModalUnlocker handles it)
 	btn.Parent = cell
 	corner(btn, 18)
 	stroke(btn, 0.62, Color3.fromRGB(255, 255, 255))
@@ -1790,6 +1923,8 @@ makeAppTile("Jobs", "Jobs", "JB", Color3.fromRGB(78, 156, 246), Color3.fromRGB(3
 makeAppTile("Messages", "Messages", "MSG", Color3.fromRGB(86, 214, 122), Color3.fromRGB(30, 150, 78), 2)
 makeAppTile("Tools", "Tools", "TL", Color3.fromRGB(245, 184, 46), Color3.fromRGB(120, 118, 130), 3)
 makeAppTile("Career", "Career", "CV", Color3.fromRGB(128, 112, 240), Color3.fromRGB(36, 150, 128), 4)
+makeAppTile("Settings", "Settings", "SET", Color3.fromRGB(142, 150, 164), Color3.fromRGB(62, 68, 80), 5)
+gridLayout.FillDirectionMaxCells = 3 -- 3 tiles on row 1, 2 centred on row 2
 
 -- App view (header + content)
 local appScreen = Instance.new("Frame")
@@ -1818,7 +1953,7 @@ homeBack.Font = Enum.Font.GothamBold
 homeBack.TextSize = 12
 homeBack.TextColor3 = ACCENT_BLUE
 homeBack.Text = "‹ Home"
-homeBack.Modal = true
+-- MOD-23: Modal removed (hidden Modal buttons kept the mouse unlocked; ModalUnlocker handles it)
 homeBack.Parent = appHeader
 corner(homeBack, 14)
 stroke(homeBack, 0.82)
@@ -1833,14 +1968,23 @@ appTitle.Parent = appHeader
 
 contentScroll.Parent = appScreen
 contentScroll.Position = UDim2.fromOffset(16, 44)
-contentScroll.Size = UDim2.new(1, -32, 1, -50)
+-- EMPTY-APP FIX: explicit pixel height (appScreen is PHONE_H-86 tall; header takes 44)
+-- instead of Scale-Y, and a manual CanvasSize driven by the UIListLayout below.
+contentScroll.Size = UDim2.new(1, -32, 0, PHONE_H - 86 - 50)
+contentScroll.AutomaticCanvasSize = Enum.AutomaticSize.None
+contentScroll.ScrollingDirection = Enum.ScrollingDirection.Y
+contentScroll.ZIndex = 2
+local function refreshContentCanvas()
+	contentScroll.CanvasSize = UDim2.fromOffset(0, contentList.AbsoluteContentSize.Y + 8)
+end
+contentList:GetPropertyChangedSignal("AbsoluteContentSize"):Connect(refreshContentCanvas)
 
 -- Career app hosts the existing career strip + branch drawer
 careerStrip.Parent = appScreen
-careerStrip.Position = UDim2.fromOffset(16, 46)
+careerStrip.Position = UDim2.fromOffset(16, 122)
 careerStrip.Size = UDim2.new(1, -32, 0, 64)
 branchDrawer.Parent = appScreen
-branchDrawer.Position = UDim2.fromOffset(16, 120)
+branchDrawer.Position = UDim2.fromOffset(16, 192)
 branchDrawer.Size = UDim2.new(1, -32, 0, 150)
 branchDrawer.Visible = false
 careerStrip.Visible = false
@@ -1851,8 +1995,8 @@ local careerExtras: { setVisible: (boolean) -> (), refresh: (boolean?) -> () }
 do
 	local extraScroll = Instance.new("ScrollingFrame")
 	extraScroll.Name = "CareerExtraScroll"
-	extraScroll.Position = UDim2.fromOffset(16, 276)
-	extraScroll.Size = UDim2.new(1, -32, 1, -284)
+	extraScroll.Position = UDim2.fromOffset(16, 348)
+	extraScroll.Size = UDim2.new(1, -32, 1, -354)
 	extraScroll.BackgroundTransparency = 1
 	extraScroll.BorderSizePixel = 0
 	extraScroll.ScrollBarThickness = 3
@@ -1949,7 +2093,7 @@ do
 	resetVanBtn.BackgroundColor3 = ACCENT_AMBER
 	resetVanBtn.BackgroundTransparency = 0.1
 	resetVanBtn.BorderSizePixel = 0
-	resetVanBtn.Modal = true
+	-- MOD-23: Modal removed (hidden Modal buttons kept the mouse unlocked; ModalUnlocker handles it)
 	resetVanBtn.Font = Enum.Font.GothamBlack
 	resetVanBtn.TextSize = 11
 	resetVanBtn.TextColor3 = Color3.fromRGB(18, 20, 26)
@@ -1965,7 +2109,7 @@ do
 	unstuckBtn.BackgroundColor3 = ACCENT_BLUE
 	unstuckBtn.BackgroundTransparency = 0.12
 	unstuckBtn.BorderSizePixel = 0
-	unstuckBtn.Modal = true
+	-- MOD-23: Modal removed (hidden Modal buttons kept the mouse unlocked; ModalUnlocker handles it)
 	unstuckBtn.Font = Enum.Font.GothamBlack
 	unstuckBtn.TextSize = 11
 	unstuckBtn.TextColor3 = TEXT_MAIN
@@ -1975,7 +2119,7 @@ do
 	addBubble(unstuckBtn, 1.04)
 
 	resetVanBtn.MouseButton1Click:Connect(function()
-		AudioManifest.Play2D(AudioManifest.UI.Click)
+		playUiTap("tap")
 		local ev = Remotes:FindFirstChild("RecoverVan")
 		if ev and ev:IsA("RemoteEvent") then
 			ev:FireServer()
@@ -1984,7 +2128,7 @@ do
 	end)
 
 	unstuckBtn.MouseButton1Click:Connect(function()
-		AudioManifest.Play2D(AudioManifest.UI.Click)
+		playUiTap("tap")
 		local ev = Remotes:FindFirstChild("RecoverPlayer")
 		if ev and ev:IsA("RemoteEvent") then
 			ev:FireServer()
@@ -2050,7 +2194,7 @@ do
 	lbRefreshBtn.BackgroundColor3 = Color3.fromRGB(255, 255, 255)
 	lbRefreshBtn.BackgroundTransparency = 0.88
 	lbRefreshBtn.BorderSizePixel = 0
-	lbRefreshBtn.Modal = true
+	-- MOD-23: Modal removed (hidden Modal buttons kept the mouse unlocked; ModalUnlocker handles it)
 	lbRefreshBtn.Font = Enum.Font.GothamBold
 	lbRefreshBtn.TextSize = 12
 	lbRefreshBtn.TextColor3 = TEXT_MAIN
@@ -2148,13 +2292,17 @@ do
 	end
 
 	lbRefreshBtn.MouseButton1Click:Connect(function()
-		AudioManifest.Play2D(AudioManifest.UI.Click)
+		playUiTap("tap")
 		fetchLeaderboard()
 	end)
 
 	careerExtras = {
 		setVisible = function(vis: boolean)
 			extraScroll.Visible = vis
+			local hero = appScreen:FindFirstChild("XPRankCard")
+			if hero and hero:IsA("GuiObject") then
+				hero.Visible = vis
+			end
 		end,
 		refresh = function(alsoFetchLeaderboard: boolean?)
 			local need = math.max(1, state.xpToNext)
@@ -2169,6 +2317,23 @@ do
 	}
 end
 
+-- LEVEL-UP: promote the Career XP/Rank card to a hero card at the top of the Career app.
+do
+	local hero = appScreen:FindFirstChild("XPRankCard", true)
+	if hero and hero:IsA("GuiObject") then
+		hero.Parent = appScreen
+		hero.LayoutOrder = 0
+		hero.Position = UDim2.fromOffset(16, 44)
+		hero.Size = UDim2.new(1, -32, 0, 70)
+		hero.Visible = false
+		local heroStroke = hero:FindFirstChildOfClass("UIStroke")
+		if heroStroke then
+			heroStroke.Color = ACCENT_AMBER
+			heroStroke.Transparency = 0.62
+		end
+	end
+end
+
 -- Bottom home indicator
 local homeIndicator = Instance.new("TextButton")
 homeIndicator.Name = "HomeIndicator"
@@ -2177,7 +2342,7 @@ homeIndicator.Position = UDim2.new(0.5, 0, 1, -6)
 homeIndicator.Size = UDim2.fromOffset(160, 26)
 homeIndicator.BackgroundTransparency = 1
 homeIndicator.Text = ""
-homeIndicator.Modal = true
+-- MOD-23: Modal removed (hidden Modal buttons kept the mouse unlocked; ModalUnlocker handles it)
 homeIndicator.Parent = overlay
 local indicatorBar = Instance.new("Frame")
 indicatorBar.AnchorPoint = Vector2.new(0.5, 0.5)
@@ -2286,6 +2451,7 @@ switchView = function(view: PhoneView, animate: boolean?)
 		branchDrawer.Visible = view == "Career"
 		careerExtras.setVisible(view == "Career")
 		contentScroll.Visible = view ~= "Career"
+		appScreen.Position = UDim2.fromOffset(0, 50)
 		if view == "Career" then
 			careerExtras.refresh(true)
 		end
@@ -2296,33 +2462,32 @@ switchView = function(view: PhoneView, animate: boolean?)
 		end
 	end
 	renderLauncher()
+	refreshContentCanvas()
+	task.defer(refreshContentCanvas)
 end
 
 for view, tile in pairs(appTiles) do
 	local v = view :: PhoneView
 	tile.button.MouseButton1Click:Connect(function()
-		AudioManifest.Play2D(AudioManifest.UI.Click)
+		playUiTap("open")
 		switchView(v)
 	end)
 end
 
 homeBack.MouseButton1Click:Connect(function()
-	AudioManifest.Play2D(AudioManifest.UI.Click)
+	playUiTap("back")
 	switchView("Home")
 end)
 
 homeIndicator.MouseButton1Click:Connect(function()
-	AudioManifest.Play2D(AudioManifest.UI.Click)
 	if currentView ~= "Home" then
+		playUiTap("back")
 		switchView("Home")
 	else
 		setPhoneOpen(false)
 	end
 end)
 
-phoneClose.MouseButton1Click:Connect(function()
-	setPhoneOpen(false)
-end)
 
 addBubble(phonePill, 1.05)
 
@@ -2352,7 +2517,7 @@ local function launcherButton(parent: Instance, name: string, text: string, bg: 
 	b.BackgroundTransparency = transparency or 0.06
 	b.BorderSizePixel = 0
 	b.AutoButtonColor = true
-	b.Modal = true
+	-- MOD-23: Modal removed (hidden Modal buttons kept the mouse unlocked; ModalUnlocker handles it)
 	b.Font = Enum.Font.GothamBlack
 	b.TextSize = 12
 	b.TextColor3 = fg
@@ -2419,7 +2584,7 @@ local function renderLauncherJobs()
 		corner(fb, 12)
 		stroke(fb, 0.82)
 		fb.MouseButton1Click:Connect(function()
-			AudioManifest.Play2D(AudioManifest.UI.Click)
+			playUiTap("tap")
 			jobFilter = f
 			renderLauncher()
 		end)
@@ -2499,7 +2664,7 @@ local function renderLauncherJobs()
 			b.Size = actionSize
 			addBubble(b, 1.03)
 			b.MouseButton1Click:Connect(function()
-				AudioManifest.Play2D(AudioManifest.UI.Click)
+				playUiTap("tap")
 				AcceptJobEvent:FireServer(job.id) -- does NOT pin GPS; customer text arrives in Messages
 			end)
 		elseif not status.textArrived then
@@ -2514,7 +2679,7 @@ local function renderLauncherJobs()
 			b.Size = actionSize
 			addBubble(b, 1.03)
 			b.MouseButton1Click:Connect(function()
-				AudioManifest.Play2D(AudioManifest.UI.Click)
+				playUiTap("tap")
 				switchView("Messages")
 			end)
 		end
@@ -2641,10 +2806,36 @@ local function renderLauncherMessages()
 			pin.LayoutOrder = 2
 			addBubble(pin, 1.03)
 			pin.MouseButton1Click:Connect(function()
-				AudioManifest.Play2D(AudioManifest.UI.Click)
+				playUiTap("tap")
 				seeAndMarkOnMap(msgJobId)
 			end)
 		end
+	end
+
+	-- Friendly empty state (e.g. before Dave's intro text arrives) instead of a blank list
+	if #state.messages == 0 then
+		local empty = Instance.new("Frame")
+		empty.Name = "MessagesEmpty"
+		empty.LayoutOrder = 1
+		empty.Size = UDim2.new(1, -6, 0, 96)
+		empty.BackgroundColor3 = CARD_BG
+		empty.BackgroundTransparency = 0.2
+		empty.BorderSizePixel = 0
+		empty.Parent = contentScroll
+		corner(empty, 16)
+		stroke(empty, 0.84)
+		local t = mkLabel(empty, "No messages yet", 14, Enum.Font.GothamBold, TEXT_MAIN)
+		t.Position = UDim2.fromOffset(16, 16)
+		t.Size = UDim2.new(1, -32, 0, 20)
+		t.TextXAlignment = Enum.TextXAlignment.Left
+		t.Parent = empty
+		local b = mkLabel(empty, "Apply to a gig in the Jobs app and customers will text you here.", 12, Enum.Font.GothamMedium, TEXT_MUTED)
+		b.Position = UDim2.fromOffset(16, 40)
+		b.Size = UDim2.new(1, -32, 0, 40)
+		b.TextXAlignment = Enum.TextXAlignment.Left
+		b.TextYAlignment = Enum.TextYAlignment.Top
+		b.TextWrapped = true
+		b.Parent = empty
 	end
 end
 
@@ -2692,7 +2883,7 @@ local function renderLauncherTools()
 			if isOwned then
 				return
 			end
-			AudioManifest.Play2D(AudioManifest.UI.Click)
+			playUiTap("tap")
 			BuyToolEvent:FireServer(tool.id)
 		end)
 	end
@@ -2751,10 +2942,142 @@ local function renderHome()
 end
 
 widget.MouseButton1Click:Connect(function()
-	AudioManifest.Play2D(AudioManifest.UI.Click)
+	playUiTap("tap")
 	local tv = widget:GetAttribute("TargetView")
 	switchView(if tv == "Messages" then "Messages" else "Jobs")
 end)
+
+--------------------------------------------------------------------------------
+-- SETTINGS app: iOS grouped glass list with animated toggle switches.
+-- Wrapped in do..end to stay well below Luau's local register limit.
+--------------------------------------------------------------------------------
+do
+	type SettingDef = { attr: string, label: string, sub: string }
+	local SETTINGS: { SettingDef } = {
+		{ attr = "TradesSetting_Crosshair", label = "Center Crosshair", sub = "5px center aim dot on foot" },
+		{ attr = "TradesSetting_MotionBlur", label = "Motion Blur", sub = "Subtle camera turn blur" },
+		{ attr = "TradesSetting_Minimap", label = "Minimap", sub = "Corner GPS radar while exploring" },
+		{ attr = "TradesSetting_UiSounds", label = "UI Tap Sounds", sub = "Subtle iOS clicks on Phone menus" },
+		{ attr = "TradesSetting_Footsteps", label = "Footsteps", sub = "Surface footsteps while walking" },
+	}
+	local TRACK_ON = Color3.fromRGB(52, 199, 89) -- iOS emerald green
+	local TRACK_OFF = Color3.fromRGB(58, 64, 76) -- dark frosted glass
+	local SWITCH_TWEEN = TweenInfo.new(0.18, Enum.EasingStyle.Quad, Enum.EasingDirection.Out)
+
+	-- Builds one 46x26 iOS switch inside `parent`; returns a function that animates it to a state.
+	local function makeSwitch(parent: Instance): (boolean, boolean) -> ()
+		local track = Instance.new("Frame")
+		track.Name = "SwitchTrack"
+		track.AnchorPoint = Vector2.new(1, 0.5)
+		track.Position = UDim2.new(1, -14, 0.5, 0)
+		track.Size = UDim2.fromOffset(46, 26)
+		track.BackgroundColor3 = TRACK_OFF
+		track.BorderSizePixel = 0
+		track.Parent = parent
+		corner(track, 13)
+		stroke(track, 0.78)
+
+		local knob = Instance.new("Frame")
+		knob.Name = "SwitchKnob"
+		knob.AnchorPoint = Vector2.new(0, 0.5)
+		knob.Position = UDim2.new(0, 2, 0.5, 0)
+		knob.Size = UDim2.fromOffset(22, 22)
+		knob.BackgroundColor3 = Color3.fromRGB(255, 255, 255)
+		knob.BorderSizePixel = 0
+		knob.ZIndex = 2
+		knob.Parent = track
+		corner(knob, 11)
+
+		return function(on: boolean, animate: boolean)
+			local knobGoal = if on then UDim2.new(1, -24, 0.5, 0) else UDim2.new(0, 2, 0.5, 0)
+			local trackGoal = if on then TRACK_ON else TRACK_OFF
+			if animate then
+				playTween(knob, "switch", SWITCH_TWEEN, { Position = knobGoal })
+				playTween(track, "switch", SWITCH_TWEEN, { BackgroundColor3 = trackGoal })
+			else
+				knob.Position = knobGoal
+				track.BackgroundColor3 = trackGoal
+			end
+		end
+	end
+
+	renderLauncherSettings = function()
+		local head = Instance.new("Frame")
+		head.Name = "SettingsHeader"
+		head.LayoutOrder = 0
+		head.Size = UDim2.new(1, -6, 0, 44)
+		head.BackgroundTransparency = 1
+		head.Parent = contentScroll
+		placeLabel(head, "Settings", UDim2.fromOffset(0, 0), UDim2.new(1, 0, 0, 24), 20, Enum.Font.GothamBlack, TEXT_MAIN)
+		local subL = placeLabel(head, "Changes apply immediately", UDim2.fromOffset(0, 25), UDim2.new(1, 0, 0, 16), 11, Enum.Font.GothamMedium, TEXT_MUTED)
+		subL.Text = "Changes apply immediately"
+
+		-- One grouped card holding all rows, separated by hairlines.
+		local group = Instance.new("Frame")
+		group.Name = "SettingsGroup"
+		group.LayoutOrder = 1
+		group.Size = UDim2.new(1, -6, 0, #SETTINGS * 58)
+		group.BackgroundColor3 = CARD_BG
+		group.BackgroundTransparency = 0.16
+		group.BorderSizePixel = 0
+		group.ClipsDescendants = true
+		group.Parent = contentScroll
+		corner(group, 16)
+		stroke(group, 0.84)
+
+		for i, def in ipairs(SETTINGS) do
+			local row = Instance.new("TextButton")
+			row.Name = "Setting_" .. def.attr
+			row.Position = UDim2.fromOffset(0, (i - 1) * 58)
+			row.Size = UDim2.new(1, 0, 0, 58)
+			row.BackgroundTransparency = 1
+			row.BorderSizePixel = 0
+			row.AutoButtonColor = false
+			row.Text = ""
+			row.Parent = group
+
+			placeLabel(row, def.label, UDim2.fromOffset(16, 10), UDim2.new(1, -86, 0, 20), 14, Enum.Font.GothamBold, TEXT_MAIN)
+			placeLabel(row, def.sub, UDim2.fromOffset(16, 31), UDim2.new(1, -86, 0, 16), 11, Enum.Font.GothamMedium, TEXT_MUTED)
+
+			if i < #SETTINGS then
+				local sep = Instance.new("Frame")
+				sep.Name = "Separator"
+				sep.AnchorPoint = Vector2.new(0, 1)
+				sep.Position = UDim2.new(0, 16, 1, 0)
+				sep.Size = UDim2.new(1, -16, 0, 1)
+				sep.BackgroundColor3 = Color3.fromRGB(255, 255, 255)
+				sep.BackgroundTransparency = 0.9
+				sep.BorderSizePixel = 0
+				sep.Parent = row
+			end
+
+			local setSwitch = makeSwitch(row)
+			setSwitch(settingOn(def.attr), false)
+
+			-- Keep the switch in sync if the attribute changes elsewhere.
+			local conn = player:GetAttributeChangedSignal(def.attr):Connect(function()
+				if row.Parent then
+					setSwitch(settingOn(def.attr), true)
+				end
+			end)
+			row.Destroying:Connect(function()
+				conn:Disconnect()
+			end)
+
+			-- Clicking the row (the switch sits inside it) toggles the attribute immediately.
+			row.MouseButton1Click:Connect(function()
+				local newValue = not settingOn(def.attr)
+				player:SetAttribute(def.attr, newValue)
+				setSwitch(newValue, true)
+				if def.attr == "TradesSetting_UiSounds" and newValue then
+					playUiTap("tap", true) -- crisp confirmation when turning sounds back On
+				else
+					playUiTap("tap")
+				end
+			end)
+		end
+	end
+end
 
 renderLauncher = function()
 	phoneCash.Text = string.format("£%d", state.cash)
@@ -2763,11 +3086,15 @@ renderLauncher = function()
 	renderCareerStrip()
 	updateBeacons()
 	renderHome()
+	refreshHomeXp()
+	careerExtras.refresh(false)
 
 	if currentView ~= "Home" and currentView ~= "Career" then
 		clearContent()
 		if currentView == "Jobs" then
 			renderLauncherJobs()
+		elseif currentView == "Settings" then
+			renderLauncherSettings()
 		elseif currentView == "Messages" then
 			renderLauncherMessages()
 		elseif currentView == "Tools" then
@@ -2972,11 +3299,7 @@ centerDot.Parent = crosshairGui
 local dotCorner = Instance.new("UICorner")
 dotCorner.CornerRadius = UDim.new(1, 0)
 dotCorner.Parent = centerDot
-local dotStroke = Instance.new("UIStroke")
-dotStroke.Color = Color3.fromRGB(0, 0, 0)
-dotStroke.Thickness = 1
-dotStroke.Transparency = 0.45
-dotStroke.Parent = centerDot
+-- MOD-23: no UIStroke / outline around the centre dot; Jake wants a clean plain dot.
 
 local function refreshCenterDot()
 	local show = player:GetAttribute("TradesIntroSeen") == true
@@ -2984,6 +3307,7 @@ local function refreshCenterDot()
 		and not phoneOpen
 		and not repairModalOpen
 		and player:GetAttribute("MapOpen") ~= true
+		and player:GetAttribute("TradesSetting_Crosshair") ~= false -- SETTINGS
 	if show then
 		local char = player.Character
 		local hum = if char then char:FindFirstChildOfClass("Humanoid") else nil
@@ -2997,7 +3321,29 @@ local function refreshCenterDot()
 end
 
 RunService.RenderStepped:Connect(refreshCenterDot)
+player:GetAttributeChangedSignal("TradesSetting_Crosshair"):Connect(refreshCenterDot)
 refreshCenterDot()
+
+--------------------------------------------------------------------------------
+-- MOD-23 Camera / mouse-lock fix
+-- Roblox bug: a GuiButton with Modal = true keeps unlocking the mouse even when an ancestor
+-- Frame is hidden, if the same ScreenGui contains a ScrollingFrame (this Phone has two:
+-- ContentScroll and CareerExtraScroll). The iOS launcher set Modal = true on the Phone's
+-- buttons, which all live inside PhoneOverlay (Visible = false while the Phone is closed),
+-- so the mouse stayed unlocked from spawn and the camera could not look around.
+-- Fix: only the dedicated ModalUnlocker (a direct child of TradesPhoneGui, Visible only while
+-- the Phone or the Mini-Repair Modal is open) may be Modal. Every other button in this GUI
+-- has Modal forced off, including buttons created later by the launcher renderers.
+--------------------------------------------------------------------------------
+local function enforceSingleModalUnlocker(inst: Instance)
+	if inst:IsA("GuiButton") and inst ~= modalUnlocker and inst.Modal then
+		inst.Modal = false
+	end
+end
+for _, d in ipairs(gui:GetDescendants()) do
+	enforceSingleModalUnlocker(d)
+end
+gui.DescendantAdded:Connect(enforceSingleModalUnlocker)
 
 player:SetAttribute("PhoneOpen", false)
 player:SetAttribute("TradesPhoneOpen", false)

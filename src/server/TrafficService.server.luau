@@ -1,11 +1,11 @@
 --!strict
 -- TrafficService.server.luau
--- Spawns 34 varied AI traffic vehicles driving along MapCatalog's 4,000 x 4,000 winding 3D roads
--- with smart player-proximity pooling, lane offsets, hill pitch, smooth junction turns,
--- reactive AI drivers (wrong-way & reckless-cutoff detection, horn blasts, rapid headlight
--- flashes, brake-light flare, emergency evasive swerves with tire screech & body roll,
--- emergency hard-braking, and high-speed panic loss-of-control spin-out crashes), plus full
--- 6-zone physics crash deconstruction via VehicleDamage.
+-- Spawns 34 varied AI traffic vehicles that follow simple, continuous loops around the
+-- 4,000 x 4,000 road network, each in its own UK left-hand lane at a steady cruising speed.
+-- Features: smart player-proximity pooling, smooth cornering, gentle straight-line spacing
+-- behind other NPC cars / player vans / players in the same lane, a stationary pose freeze
+-- (no side-to-side twitching while stopped), and crash deconstruction via VehicleDamage
+-- when a player van hits an NPC car at speed.
 
 local Debris = game:GetService("Debris")
 local Players = game:GetService("Players")
@@ -141,6 +141,7 @@ type TrafficCar = {
 	flashTimer: number,
 	poolCheckAccum: number,
 	blockedTimer: number,
+	routeBias: number, -- per-car route personality (deterministic junction choices)
 }
 
 local function weldPart(chassis: BasePart, part: BasePart)
@@ -432,6 +433,7 @@ end
 		flashTimer = 0,
 		poolCheckAccum = randRange(0, 0.6),
 		blockedTimer = 0,
+		routeBias = index * 0.731 + 0.17,
 	}
 end
 
@@ -477,131 +479,109 @@ local function applyTrafficDamageVisuals(car: TrafficCar, hitVel: Vector3)
 	VehicleDamage.WriteAttributes(car.model, d)
 end
 
+-- UK left-hand lane: NEGATIVE offset along the driver's right vector puts the car on the
+-- left side of the road relative to its direction of travel. Magnitude unchanged (half of
+-- half-width, capped at 10.5) so lane spacing on widened roads stays exactly as before.
+local LANE_SIDE = -1
+
 local function computeLaneOffset(halfWidth: number): number
-	return math.min(halfWidth * 0.50, 10.5)
+	return LANE_SIDE * math.min(halfWidth * 0.50, 10.5)
 end
 
-local function computeCarRoadCF(segIdx: number, segDir: number, t: number, extraLateral: number, rollRad: number): CFrame
+-- Unit right vector of a travel direction (falls back safely for straight-up tangents).
+local function rightOf(forward: Vector3): Vector3
+	local r = forward:Cross(Vector3.new(0, 1, 0))
+	return if r.Magnitude > 1e-4 then r.Unit else Vector3.new(1, 0, 0)
+end
+
+-- World position of the lane centre on a segment at parameter t (0 = startPos, 1 = endPos).
+local function lanePoint(segIdx: number, segDir: number, t: number): Vector3
 	local seg = segments[segIdx]
 	local pos = seg.startPos:Lerp(seg.endPos, math.clamp(t, 0, 1))
-	local forward = seg.tangent * segDir
-	local rightVec = forward:Cross(Vector3.new(0, 1, 0))
-	rightVec = if rightVec.Magnitude > 1e-4 then rightVec.Unit else Vector3.new(1, 0, 0)
-	local laneOffset = computeLaneOffset(seg.halfWidth) + extraLateral
-	local roadPos = pos + rightVec * laneOffset + Vector3.new(0, 2.35, 0)
-	local baseCF = CFrame.lookAt(roadPos, roadPos + forward)
-	if math.abs(rollRad) > 1e-4 then
-		return baseCF * CFrame.Angles(0, 0, rollRad)
-	end
-	return baseCF
+	return pos + rightOf(seg.tangent * segDir) * computeLaneOffset(seg.halfWidth) + Vector3.new(0, 2.35, 0)
 end
 
--- Exact road-spline-relative lane test so oncoming traffic in the opposite lane (even on curved
--- roads or wide carriageways) NEVER falsely brakes, yields, honks, or swerves for the player.
-local function evaluatePlayerInCarLane(
-	car: TrafficCar,
-	vanPos: Vector3,
-	vanVel: Vector3,
-	vanHalfW: number
-): (boolean, number, number)
-	local seg = segments[car.segIndex]
-	local segDir = car.segDir
-	local segStart = if segDir == 1 then seg.startPos else seg.endPos
-	local segEnd = if segDir == 1 then seg.endPos else seg.startPos
-	local segVec = segEnd - segStart
-	local segLen = math.max(1, segVec.Magnitude)
-	local segFwd = segVec / segLen
+local function computeCarRoadCF(segIdx: number, segDir: number, t: number): CFrame
+	local seg = segments[segIdx]
+	local forward = seg.tangent * segDir
+	local roadPos = lanePoint(segIdx, segDir, t)
+	return CFrame.lookAt(roadPos, roadPos + forward)
+end
 
-	-- Project vanPos onto the AI car's current road segment
-	local relStart = vanPos - segStart
-	local projAlong = relStart:Dot(segFwd)
-	local evalStart = segStart
-	local evalFwd = segFwd
-	local evalLen = segLen
-	local evalHalfW = seg.halfWidth
-
-	-- If the player is ahead of the current segment end, evaluate against the most-aligned
-	-- continuing road segment at the upcoming node so curves stay 100% accurate.
-	if projAlong > segLen then
-		local endNode = if segDir == 1 then seg.to else seg.from
-		local candidates = segmentsByNode[endNode]
-		if candidates then
-			local bestDot = 0.25
-			for _, idx in ipairs(candidates) do
-				if idx ~= car.segIndex then
-					local nSeg = segments[idx]
-					local nDir = if nSeg.from == endNode then 1 else -1
-					local nFwd = nSeg.tangent * nDir
-					local d = nFwd:Dot(segFwd)
-					if d > bestDot then
-						bestDot = d
-						evalStart = if nDir == 1 then nSeg.startPos else nSeg.endPos
-						evalFwd = nFwd
-						evalLen = math.max(1, nSeg.length)
-						evalHalfW = nSeg.halfWidth
-						projAlong = (vanPos - evalStart):Dot(evalFwd)
-					end
+-- Chooses the road a car takes after reaching `nodeId`. Deterministic (no random jitter):
+-- prefers carrying straight on, with a small per-car bias so different cars fan out onto
+-- different streets. Never picks the road it just came from unless that is a dead end,
+-- in which case it turns around (U-turn) and drives back in the opposite lane.
+local function chooseNextSegment(nodeId: string, currentIdx: number, prevDir: Vector3, bias: number): (number, number)
+	local list = segmentsByNode[nodeId]
+	local bestIdx: number? = nil
+	local bestDir = 1
+	local bestScore = -math.huge
+	local optionIndex = 0
+	if list then
+		for _, idx in ipairs(list) do
+			if idx ~= currentIdx then
+				local seg = segments[idx]
+				local dir = if seg.from == nodeId then 1 else -1
+				local dot = (seg.tangent * dir):Dot(prevDir)
+				-- Per-car, per-option bias in [-0.3, 0.3]; steady straights win unless the bias favours a turn.
+				local wobble = math.sin(bias * 12.9898 + idx * 78.233 + optionIndex * 3.7) * 0.3
+				optionIndex += 1
+				local score = dot + wobble
+				if score > bestScore then
+					bestScore = score
+					bestIdx = idx
+					bestDir = dir
 				end
 			end
 		end
 	end
-
-	local clampedAlong = math.clamp(projAlong, 0, evalLen)
-	local roadCentreAtVan = evalStart + evalFwd * clampedAlong
-	local segRight = evalFwd:Cross(Vector3.new(0, 1, 0))
-	segRight = if segRight.Magnitude > 1e-4 then segRight.Unit else Vector3.new(1, 0, 0)
-
-	-- Signed lateral offset from road centreline (+ = AI car's lane side, - = opposite lane)
-	local vanRoadOffset = (vanPos - roadCentreAtVan):Dot(segRight)
-	local aiLaneCentre = computeLaneOffset(evalHalfW) + car.swerveOffset
-	local latFromAi = vanRoadOffset - aiLaneCentre
-
-	local carHalfW = car.archetype.width * 0.5
-	local combinedHalfW = carHalfW + vanHalfW
-
-	-- True physical edge overlap between player van and AI car's current lane corridor
-	local playerInnerEdge = vanRoadOffset + vanHalfW
-	local aiInnerEdge = aiLaneCentre - carHalfW
-	local physicalOverlap = playerInnerEdge > (aiInnerEdge + 0.35)
-
-	-- Lateral velocity of the player moving TOWARD the AI car's lane (+segRight)
-	local latVelIntoLane = vanVel:Dot(segRight)
-
-	-- Strict opposite-lane immunity: if the player's centre is on the opposite side of the road
-	-- (vanRoadOffset <= 0.1) and they are not physically overlapping our car's envelope or
-	-- swerving hard across the centreline into our lane, ignore them completely.
-	if vanRoadOffset <= 0.1 and not physicalOverlap and latVelIntoLane < 4.5 then
-		return false, latFromAi, vanRoadOffset
+	if bestIdx then
+		return bestIdx, bestDir
 	end
-
-	-- Same-side or crossing check: only treat as in-lane if lateral separation is within the
-	-- true physical collision corridor (with a tiny 0.25-stud safety margin).
-	local inOwnLane = math.abs(latFromAi) < (combinedHalfW - 0.25)
-	return inOwnLane, latFromAi, vanRoadOffset
+	-- Dead end: reverse along the same road.
+	local cur = segments[currentIdx]
+	local reverseDir = if cur.to == nodeId then -1 else 1
+	return currentIdx, reverseDir
 end
 
-local function chooseNextSegment(nodeId: string, currentIdx: number, prevDir: Vector3): (number, number)
-	local list = segmentsByNode[nodeId]
-	if not list or #list == 0 then
-		return currentIdx, 1
-	end
-	local bestIdx = currentIdx
-	local bestDir = 1
-	local bestScore = -2
-	for _, idx in ipairs(list) do
-		if idx ~= currentIdx then
-			local seg = segments[idx]
-			local dir = if seg.from == nodeId then 1 else -1
-			local dot = (seg.tangent * dir):Dot(prevDir)
-			local score = dot + randRange(-0.35, 0.35)
-			if score > bestScore then
-				bestScore = score
-				bestIdx = idx
-				bestDir = dir
-			end
+-- Planned route for each car: the road it will take after its current one. Planned once so the
+-- look-ahead used for smooth cornering always matches the road the car actually turns onto.
+type Plan = { idx: number, dir: number }
+local plannedNext: { [TrafficCar]: Plan } = {}
+
+local function planNext(car: TrafficCar)
+	local seg = segments[car.segIndex]
+	local exitNode = if car.segDir == 1 then seg.to else seg.from
+	local idx, dir = chooseNextSegment(exitNode, car.segIndex, seg.tangent * car.segDir, car.routeBias)
+	plannedNext[car] = { idx = idx, dir = dir }
+end
+
+-- Walks `dist` studs forward along the car's route (current road, then its planned next road)
+-- and returns the lane-centre point there. Used to aim the car smoothly through corners.
+local function lanePointAhead(car: TrafficCar, dist: number): Vector3
+	local segIdx, segDir, t = car.segIndex, car.segDir, car.segT
+	for _ = 1, 4 do
+		local seg = segments[segIdx]
+		local len = math.max(1, seg.length)
+		local remaining = if segDir == 1 then (1 - t) * len else t * len
+		if dist <= remaining then
+			local nt = t + (dist / len) * segDir
+			return lanePoint(segIdx, segDir, nt)
 		end
+		dist -= remaining
+		local plan = plannedNext[car]
+		if segIdx == car.segIndex and plan then
+			segIdx, segDir = plan.idx, plan.dir
+		else
+			-- Beyond the planned road: keep straight on using the straightest continuation.
+			local s = segments[segIdx]
+			local exitNode = if segDir == 1 then s.to else s.from
+			segIdx, segDir = chooseNextSegment(exitNode, segIdx, s.tangent * segDir, car.routeBias)
+		end
+		t = if segDir == 1 then 0 else 1
 	end
-	return bestIdx, bestDir
+	return lanePoint(segIdx, segDir, t)
 end
 
 --------------------------------------------------------------------------------
@@ -717,36 +697,89 @@ for i = 1, TRAFFIC_COUNT do
 	end
 	local dir = if i % 2 == 0 then 1 else -1
 	local car = buildTrafficCar(i, segIdx, dir)
-	car.model:PivotTo(computeCarRoadCF(car.segIndex, car.segDir, car.segT, 0, 0))
+	car.model:PivotTo(computeCarRoadCF(car.segIndex, car.segDir, car.segT))
 	table.insert(trafficCars, car)
+	planNext(car) -- plan the first junction choice up front
 end
 
 --------------------------------------------------------------------------------
 -- Main Traffic Cruise, Proximity Pooling, Reactive Driving & Crash Simulation
 --------------------------------------------------------------------------------
 
+--------------------------------------------------------------------------------
+-- Main Loop: steady lane-following cruise, gentle same-lane spacing, crash handling
+--------------------------------------------------------------------------------
+
+-- Spacing tuning (studs, measured centre-to-centre along the car's heading)
+local FOLLOW_RANGE = 46 -- start easing off when something is this close ahead
+local STOP_GAP = 20 -- fully stop when the gap closes to this
+local SAME_LANE_LAT = 6.0 -- max sideways offset to count as "in my lane"
+local ACCEL_RATE = 14 -- studs/s^2 speeding up (gentle, natural pull-away)
+local BRAKE_RATE = 34 -- studs/s^2 slowing down for traffic ahead
+local STOPPED_SPEED = 0.5 -- below this the car is treated as stationary and its pose is frozen
+local LOOK_AHEAD_STUDS = 9 -- how far ahead the car aims, which rounds off junction corners
+
+-- Collects player vans (multiplayer: ElectriciansTradeVan / ElectriciansTradeVan_<UserId>) and
+-- player characters once per frame so every NPC checks against the same snapshot.
+type Obstacle = { pos: Vector3, halfW: number, look: Vector3? }
+local function collectPlayerObstacles(): { Obstacle }
+	local list: { Obstacle } = {}
+	for _, child in ipairs(Workspace:GetChildren()) do
+		if child:IsA("Model") and child:GetAttribute("IsTradesVehicle") == true then
+			local part = child.PrimaryPart or child:FindFirstChild("Chassis")
+			if part and part:IsA("BasePart") then
+				table.insert(list, { pos = part.Position, halfW = math.max(2.5, part.Size.X * 0.5), look = part.CFrame.LookVector })
+			end
+		end
+	end
+	for _, plr in ipairs(Players:GetPlayers()) do
+		local hrp = plr.Character and plr.Character:FindFirstChild("HumanoidRootPart")
+		if hrp and hrp:IsA("BasePart") then
+			table.insert(list, { pos = hrp.Position, halfW = 1.2, look = nil })
+		end
+	end
+	return list
+end
+
+local PED_BRAKE_RANGE = 50
+local PED_BRAKE_LAT = 7.2
+local function collectPedestrianPositions(): { Vector3 }
+	local list: { Vector3 } = {}
+	local folder = Workspace:FindFirstChild("TradesPedestrians")
+	if not folder then
+		return list
+	end
+	for _, child in ipairs(folder:GetChildren()) do
+		if child:IsA("Model") then
+			local part = child.PrimaryPart or child:FindFirstChild("Torso")
+			if part and part:IsA("BasePart") then
+				table.insert(list, part.Position)
+			end
+		end
+	end
+	return list
+end
+
 RunService.Heartbeat:Connect(function(rawDt: number)
 	local dt = math.min(rawDt, 0.05)
 	local now = os.clock()
 
-	local van = Workspace:FindFirstChild("ElectriciansTradeVan")
-	local vanChassis = if van and van:IsA("Model") then van.PrimaryPart else nil
-	local vanPos = if vanChassis then vanChassis.Position else nil
-	local vanVel = if vanChassis then vanChassis.AssemblyLinearVelocity else Vector3.zero
-	local vanSpeed = vanVel.Magnitude
-	local vanDir = if vanSpeed > 4 then vanVel / vanSpeed else Vector3.zero
-
-	-- Determine primary focus point for proximity pooling (player character or van)
-	local focusPos = vanPos
-	local focusDir = vanDir
-	if not focusPos then
-		for _, plr in ipairs(Players:GetPlayers()) do
-			local hrp = plr.Character and plr.Character:FindFirstChild("HumanoidRootPart") :: BasePart?
-			if hrp then
+	-- Primary focus point for proximity pooling (first player's van or character)
+	local focusPos: Vector3? = nil
+	local focusDir = Vector3.zero
+	local playerObstacles = collectPlayerObstacles()
+	local pedPositions = collectPedestrianPositions()
+	if #playerObstacles > 0 then
+		focusPos = playerObstacles[1].pos
+	end
+	for _, plr in ipairs(Players:GetPlayers()) do
+		local hrp = plr.Character and plr.Character:FindFirstChild("HumanoidRootPart")
+		if hrp and hrp:IsA("BasePart") then
+			if not focusPos then
 				focusPos = hrp.Position
-				focusDir = hrp.CFrame.LookVector
-				break
 			end
+			focusDir = hrp.CFrame.LookVector
+			break
 		end
 	end
 
@@ -755,10 +788,10 @@ RunService.Heartbeat:Connect(function(rawDt: number)
 			continue
 		end
 
+		-- Wrecked car: blink hazards, then respawn a fresh car elsewhere after a while
 		if car.crashed then
 			car.wreckTimer -= dt
 			car.hazardTimer += dt
-			-- Blink amber hazard lights on wrecked AI car
 			local blink = math.floor(car.hazardTimer * 2.5) % 2 == 0
 			local hazCol = if blink then Color3.fromRGB(255, 168, 28) else Color3.fromRGB(84, 34, 16)
 			if car.taillightL then
@@ -771,19 +804,22 @@ RunService.Heartbeat:Connect(function(rawDt: number)
 			local farEnough = not focusPos or (car.chassis.Position - focusPos).Magnitude > 900
 			if car.wreckTimer <= 0 or (farEnough and car.wreckTimer < 14) then
 				car.model:Destroy()
+				plannedNext[car] = nil
 				local newSeg, newDir = if focusPos
 					then pickPooledSegmentNear(focusPos, focusDir, i)
 					else (((i - 1) * 11) % #segments + 1), (if i % 2 == 0 then 1 else -1)
 				local fresh = buildTrafficCar(i, newSeg, newDir)
-				fresh.model:PivotTo(computeCarRoadCF(fresh.segIndex, fresh.segDir, fresh.segT, 0, 0))
+				fresh.model:PivotTo(computeCarRoadCF(fresh.segIndex, fresh.segDir, fresh.segT))
+				planNext(fresh)
 				trafficCars[i] = fresh
 			end
 			continue
 		end
 
-		local curPos = car.chassis.Position
-		local curLook = car.chassis.CFrame.LookVector
-		local curRight = car.chassis.CFrame.RightVector
+		local curCF = car.chassis.CFrame
+		local curPos = curCF.Position
+		local curLook = curCF.LookVector
+		local curRight = curCF.RightVector
 
 		-- Smart proximity pooling: recycle faraway cars cleanly ahead/around the player
 		car.poolCheckAccum += dt
@@ -794,291 +830,136 @@ RunService.Heartbeat:Connect(function(rawDt: number)
 				car.segIndex = newSeg
 				car.segDir = newDir
 				car.segT = randRange(0.15, 0.85)
-				car.swerveOffset = 0
-				car.targetSwerveOffset = 0
-				car.swerveRoll = 0
-				car.reactionState = "Cruise"
-				car.reactionTimer = 0
-				car.flashTimer = 0
 				car.speed = car.targetSpeed * 0.75
-				car.model:PivotTo(computeCarRoadCF(car.segIndex, car.segDir, car.segT, 0, 0))
+							car.model:PivotTo(computeCarRoadCF(car.segIndex, car.segDir, car.segT))
+				planNext(car)
 				continue
 			end
 		end
 
-		-- Direct crash collision with player's Trade Van!
-		if vanPos and vanChassis and (now - car.lastHitTime) > 0.35 then
-			local delta = vanPos - curPos
-			if math.abs(delta.Y) < 6 and delta.Magnitude < 12.8 then
-				local relVel = vanVel - (curLook * car.speed)
-				local impactSpeed = relVel.Magnitude
-				if impactSpeed >= 14 then
-					car.lastHitTime = now
-					car.crashed = true
-					car.wreckTimer = 22
-					car.chassis.Anchored = false
-					local localHit = car.chassis.CFrame:PointToObjectSpace(vanPos)
-					VehicleDamage.ApplyImpact(car.damage, localHit, car.chassis.Size * 0.5, impactSpeed * 1.15)
-					applyTrafficDamageVisuals(car, vanVel)
-					car.chassis.AssemblyLinearVelocity = vanVel * 0.65 + Vector3.new(0, 4, 0)
-					car.chassis.AssemblyAngularVelocity = Vector3.new(randRange(-2, 2), randRange(-4, 4), randRange(-2, 2))
-					pcall(function()
-						car.crashSound:Play()
-					end)
-					continue
-				end
-			end
-		end
-
-		-- Cooldowns
-		if car.reactionCooldown > 0 then
-			car.reactionCooldown -= dt
-		end
-		if car.hornCooldown > 0 then
-			car.hornCooldown -= dt
-		end
-
-		-- Exact road-relative lane evaluation for this AI car vs player van
-		local vanInOwnLane = false
-		local vanLaneLat = 999
-		if vanPos then
-			vanInOwnLane, vanLaneLat = evaluatePlayerInCarLane(car, vanPos, vanVel, 3.2)
-		end
-
-		-- Reactive AI driving: evaluate player van threat within 240 studs
-		if vanPos and car.reactionCooldown <= 0 then
-			local toVan = vanPos - curPos
-			local dist = toVan.Magnitude
-			if dist < 240 and dist > 0.5 and math.abs(toVan.Y) < 12 then
-				local fwdDist = toVan:Dot(curLook)
-				local closingSpeed = (curLook * car.speed - vanVel):Dot(toVan / dist)
-				local laneLat = vanLaneLat
-				local inOwnLane = vanInOwnLane
-
-				-- 1) Wrong-way / head-on oncoming player in AI car's lane
-				local isWrongWay = fwdDist > 8
-					and fwdDist < 155
-					and inOwnLane
-					and vanSpeed > 14
-					and vanDir:Dot(curLook) < -0.45
-					and closingSpeed > 22
-
-				-- 2) Reckless cutoff / high-speed close pass across AI car's path
-				local isRecklessCutoff = fwdDist > 4
-					and fwdDist < 68
-					and inOwnLane
-					and vanSpeed > 24
-					and closingSpeed > 18
-
-				if isWrongWay or isRecklessCutoff then
-					-- Always honk & flash headlights urgently!
-					car.flashTimer = 1.15 -- 3-4 rapid headlight flashes
-					if car.hornCooldown <= 0 then
-						car.hornCooldown = randRange(2.2, 4.0)
-						pcall(function()
-							car.hornSound:Play()
-						end)
-					end
-
-					-- Steer away from player toward the outer shoulder/verge (+right by default)
-					local dodgeSign = if laneLat <= 1.5 then 1 else -1
-
-					-- High-speed panic loss-of-control spin-out crash!
-					local highSpeedPanic = (closingSpeed > 66 or vanSpeed > 52)
-						and dist < 58
-						and inOwnLane
-					if highSpeedPanic and rand() < 0.42 then
-						car.lastHitTime = now
-						triggerPanicSpinout(car, vanVel, dodgeSign, closingSpeed)
-						continue
-					end
-
-					-- Otherwise choose between emergency evasive swerve or hard brake
-					if isWrongWay or closingSpeed > 36 or rand() < 0.72 then
-						car.reactionState = "Swerve"
-						car.reactionTimer = randRange(2.2, 3.0)
-						car.reactionCooldown = 1.6
-						car.targetSwerveOffset = dodgeSign * randRange(8.5, 13.0)
-						car.tireSmokeEmitter:Emit(6)
-						pcall(function()
-							car.screechSound:Play()
-						end)
-					else
-						car.reactionState = "HardBrake"
-						car.reactionTimer = randRange(1.6, 2.4)
-						car.reactionCooldown = 1.4
-						car.tireSmokeEmitter:Emit(5)
-					end
-				end
-			end
-		end
-
-		-- Update active reaction state & smooth lane recovery
-		if car.reactionTimer > 0 then
-			car.reactionTimer -= dt
-			if car.reactionTimer <= 0 then
-				car.reactionState = "Cruise"
-				car.targetSwerveOffset = 0
-			end
-		end
-
-		-- Smoothly lerp lateral swerve offset & body-roll lean
-		local swerveLerp = math.min(1, dt * (if car.reactionState == "Swerve" then 7.5 else 2.6))
-		local prevOffset = car.swerveOffset
-		car.swerveOffset += (car.targetSwerveOffset - car.swerveOffset) * swerveLerp
-		local latVel = (car.swerveOffset - prevOffset) / math.max(dt, 0.005)
-		local targetRoll = math.clamp(-latVel * 0.011, -0.14, 0.14)
-		car.swerveRoll += (targetRoll - car.swerveRoll) * math.min(1, dt * 8)
-
-		-- Headlight rapid flash visual (3-4 quick flashes)
-		if car.flashTimer > 0 then
-			car.flashTimer = math.max(0, car.flashTimer - dt)
-			local flashOn = math.floor(car.flashTimer * 7.5) % 2 == 0
-			local hlCol = if car.flashTimer <= 0 then HEADLIGHT_NORMAL elseif flashOn then HEADLIGHT_FLASH else HEADLIGHT_DIM
-			if car.headlightL and car.damage.FrontEngine >= 65 then
-				car.headlightL.Color = hlCol
-			end
-			if car.headlightR and car.damage.FrontEngine >= 65 then
-				car.headlightR.Color = hlCol
-			end
-		end
-
-		-- Responsive yielding & braking (52-stud lookahead) using exact road-relative lane corridor
-		-- so oncoming vehicles in the opposite lane NEVER trigger false braking or honking.
-		local blocked = false
-		local blockLatSigned = 0
-		if vanPos and vanInOwnLane then
-			local toVan = vanPos - curPos
-			local alongDist = toVan:Dot(curLook)
-			if alongDist > 0 and alongDist < 52 and math.abs(toVan.Y) < 8 then
-				blocked = true
-				blockLatSigned = vanLaneLat
-				if alongDist < 26 and car.hornCooldown <= 0 then
-					car.hornCooldown = randRange(3.0, 5.5)
-					pcall(function()
-						car.hornSound:Play()
-					end)
-				end
-			end
-		end
-
-		if not blocked then
-			for j, other in ipairs(trafficCars) do
-				if j ~= i and other.model.Parent then
-					local toOther = other.chassis.Position - curPos
-					local alongDist = toOther:Dot(curLook)
-					if alongDist > 0 and alongDist < 44 then
-						local latSigned = toOther:Dot(curRight)
-						local latDist = math.abs(latSigned)
-						local forwardDot = other.chassis.CFrame.LookVector:Dot(curLook)
-						if latDist < 6.2 and forwardDot > 0.55 then
-							blocked = true
-							blockLatSigned = latSigned
-							break
+		-- Direct crash collision with a player's Trade Van (unchanged behaviour)
+		local crashedNow = false
+		if (now - car.lastHitTime) > 0.35 then
+			for _, child in ipairs(Workspace:GetChildren()) do
+				if child:IsA("Model") and child:GetAttribute("IsTradesVehicle") == true then
+					local vanPart = child.PrimaryPart or child:FindFirstChild("Chassis")
+					if vanPart and vanPart:IsA("BasePart") then
+						local vanVel = vanPart.AssemblyLinearVelocity
+						local delta = vanPart.Position - curPos
+						if math.abs(delta.Y) < 6 and delta.Magnitude < 12.8 then
+							local impactSpeed = (vanVel - curLook * car.speed).Magnitude
+							if impactSpeed >= 14 then
+								car.lastHitTime = now
+								car.crashed = true
+								car.wreckTimer = 22
+								car.chassis.Anchored = false
+								local localHit = curCF:PointToObjectSpace(vanPart.Position)
+								VehicleDamage.ApplyImpact(car.damage, localHit, car.chassis.Size * 0.5, impactSpeed * 1.15)
+								applyTrafficDamageVisuals(car, vanVel)
+								car.chassis.AssemblyLinearVelocity = vanVel * 0.65 + Vector3.new(0, 4, 0)
+								car.chassis.AssemblyAngularVelocity = Vector3.new(randRange(-2, 2), randRange(-4, 4), randRange(-2, 2))
+								pcall(function()
+									car.crashSound:Play()
+								end)
+								crashedNow = true
+								break
+							end
 						end
 					end
 				end
 			end
 		end
+		if crashedNow then
+			continue
+		end
 
-		-- Responsive braking for any pedestrian directly ahead in the lane (50-stud lookahead)
-		local pedBlocked = false
-		local pedFolder = Workspace:FindFirstChild("TradesPedestrians")
-		if pedFolder then
-			for _, pedModel in ipairs(pedFolder:GetChildren()) do
-				if pedModel:IsA("Model") and pedModel.PrimaryPart then
-					local toPed = pedModel.PrimaryPart.Position - curPos
-					local alongDist = toPed:Dot(curLook)
-					local latDist = math.abs(toPed:Dot(curRight))
-					if alongDist > 0 and alongDist < 50 and latDist < 7.2 and math.abs(toPed.Y) < 8 then
-						pedBlocked = true
-						break
+		------------------------------------------------------------------------------
+		-- Gentle same-lane spacing: find the closest thing directly ahead IN OUR LANE.
+		-- Only straight-line slowing; never any sideways offset.
+		------------------------------------------------------------------------------
+		local nearestGap = math.huge
+		local blockedByNpc = false
+		local halfLen = car.archetype.length * 0.5
+
+		-- Other NPC cars: only those travelling the same way (dot > 0.5). A car facing us
+		-- head-on is never treated as a blocker, so two cars can never freeze nose-to-nose.
+		for j, other in ipairs(trafficCars) do
+			if j ~= i and other.model.Parent and not other.crashed then
+				local toOther = other.chassis.Position - curPos
+				local along = toOther:Dot(curLook)
+				if along > 0.5 and along < FOLLOW_RANGE and math.abs(toOther.Y) < 8 then
+					local lat = math.abs(toOther:Dot(curRight))
+					local sameWay = other.chassis.CFrame.LookVector:Dot(curLook) > 0.5
+					if lat < SAME_LANE_LAT and sameWay and along < nearestGap then
+						nearestGap = along
+						blockedByNpc = true
 					end
 				end
 			end
 		end
 
-		-- Static obstacle awareness: brake for buildings, barriers, walls or props directly ahead
-		if not pedBlocked then
-			local op = RaycastParams.new()
-			op.FilterType = Enum.RaycastFilterType.Exclude
-			local ignore: { Instance } = { car.model }
-			local city = Workspace:FindFirstChild("TradesCity")
-			local roads = city and city:FindFirstChild("Roads")
-			if roads then
-				table.insert(ignore, roads)
-			end
-			if Workspace.Terrain then
-				table.insert(ignore, Workspace.Terrain)
-			end
-			for _, n in ipairs({ "TradesTraffic", "TradesPedestrians", "TradesPlayerVans", "TradesVan" }) do
-				local f = Workspace:FindFirstChild(n)
-				if f then
-					table.insert(ignore, f)
+		-- Player vans and players on foot directly ahead in our lane
+		-- (ignore oncoming player vans safely travelling in the opposite lane on curves/junctions)
+		for _, ob in ipairs(playerObstacles) do
+			local toOb = ob.pos - curPos
+			local along = toOb:Dot(curLook)
+			if along > 0.5 and along < FOLLOW_RANGE and math.abs(toOb.Y) < 8 then
+				local lat = math.abs(toOb:Dot(curRight))
+				local oncomingOpposite = ob.look ~= nil and (ob.look:Dot(curLook) < -0.55) and (lat > (car.archetype.width * 0.5 + ob.halfW))
+				if not oncomingOpposite and lat < (car.archetype.width * 0.5 + ob.halfW + 0.5) and along < nearestGap then
+					nearestGap = along
+					blockedByNpc = false
 				end
-			end
-			-- Exclude all player Trade Vans (parented directly under Workspace as ElectriciansTradeVan[_<UserId>])
-			for _, child in ipairs(Workspace:GetChildren()) do
-				if child:IsA("Model") and child:GetAttribute("IsTradesVehicle") == true then
-					table.insert(ignore, child)
-				end
-			end
-			for _, pl in ipairs(Players:GetPlayers()) do
-				if pl.Character then
-					table.insert(ignore, pl.Character)
-				end
-			end
-			op.FilterDescendantsInstances = ignore
-			local origin = curPos + Vector3.new(0, 1.5, 0)
-			local hit = Workspace:Raycast(origin, curLook * 30, op)
-			if hit and hit.Instance and hit.Instance.CanCollide and math.abs(hit.Normal.Y) < 0.5 then
-				pedBlocked = true
 			end
 		end
 
-		-- Gentle realistic lateral yield/creep when blocked + 3-second anti-deadlock timeout
-		if blocked then
-			car.blockedTimer += dt
-			if car.blockedTimer > 0.9 and car.reactionState == "Cruise" then
-				car.targetSwerveOffset = if blockLatSigned <= 0 then 3.2 else -3.2
-			end
-			if car.blockedTimer >= 3.0 then
-				blocked = false
-				car.blockedTimer = 0
-				car.targetSwerveOffset = 0
-			end
-		else
-			car.blockedTimer = 0
-			if car.reactionState == "Cruise" then
-				car.targetSwerveOffset = 0
+		-- Pedestrians (TradesPedestrians) crossing or walking in our forward corridor:
+		-- direct emergency straight-line stop (zero lateral swerve/jitter, never passes through peds)
+		local pedInCorridor = false
+		local minPedBumperGap = math.huge
+		for _, pedPos in ipairs(pedPositions) do
+			local toPed = pedPos - curPos
+			local along = toPed:Dot(curLook)
+			if along > 0 and along < PED_BRAKE_RANGE and math.abs(toPed.Y) < 6 then
+				local lat = math.abs(toPed:Dot(curRight))
+				if lat < PED_BRAKE_LAT then
+					pedInCorridor = true
+					local bumperGap = along - halfLen
+					if bumperGap < minPedBumperGap then
+						minPedBumperGap = bumperGap
+					end
+				end
 			end
 		end
 
+		-- Target speed: immediate zero target for any pedestrian in corridor; otherwise gentle following
 		local desiredSpeed = car.targetSpeed
-		local decelRate = 98 -- crisp, responsive braking deceleration
-		if car.reactionState == "HardBrake" then
+		if pedInCorridor then
 			desiredSpeed = 0
-			decelRate = 124
-		elseif car.reactionState == "Swerve" then
-			desiredSpeed = car.targetSpeed * 0.52
-			decelRate = 54
-		elseif blocked then
-			desiredSpeed = 0
-		end
-		if pedBlocked then
-			desiredSpeed = 0
-			decelRate = math.max(decelRate, 40)
+		elseif nearestGap < FOLLOW_RANGE then
+			local gapFrac = math.clamp((nearestGap - STOP_GAP) / (FOLLOW_RANGE - STOP_GAP), 0, 1)
+			desiredSpeed = car.targetSpeed * gapFrac
 		end
 
-		if car.speed < desiredSpeed then
-			car.speed = math.min(desiredSpeed, car.speed + 18 * dt)
+		-- Deadlock guard: head-on cars are ignored above (same-way check), so two cars can never
+		-- freeze facing each other. Nothing else can hold a car still except a vehicle or player
+		-- genuinely sitting in its lane ahead, and it pulls away as soon as that clears.
+
+		-- Smooth acceleration / braking (hard emergency brake + <4 stud bumper hard-stop for peds)
+		if pedInCorridor and minPedBumperGap < 4 then
+			car.speed = 0
+		elseif car.speed < desiredSpeed then
+			car.speed = math.min(desiredSpeed, car.speed + ACCEL_RATE * dt)
 		else
-			car.speed = math.max(desiredSpeed, car.speed - decelRate * dt)
+			local activeBrakeRate = if pedInCorridor then 65 else BRAKE_RATE
+			car.speed = math.max(desiredSpeed, car.speed - activeBrakeRate * dt)
+		end
+		if car.speed < 0.05 then
+			car.speed = 0
 		end
 
-		-- Brake lights flare bright red when braking, swerving, or yielding
-		local braking = blocked or car.reactionState == "HardBrake" or car.reactionState == "Swerve"
-		local brakeCol = if braking then Color3.fromRGB(255, 34, 34) else Color3.fromRGB(164, 24, 24)
+		-- Brake lights glow brighter while slowing for traffic ahead
+		local brakeCol = if desiredSpeed < car.targetSpeed - 0.5 then Color3.fromRGB(255, 34, 34) else Color3.fromRGB(164, 24, 24)
 		if car.taillightL then
 			car.taillightL.Color = brakeCol
 		end
@@ -1086,22 +967,50 @@ RunService.Heartbeat:Connect(function(rawDt: number)
 			car.taillightR.Color = brakeCol
 		end
 
-		-- Advance along road spline
+		------------------------------------------------------------------------------
+		-- Stationary freeze: when (nearly) stopped, keep the exact pose. No re-aiming,
+		-- no lateral drift, no side-to-side twitching.
+		------------------------------------------------------------------------------
+		if car.speed < STOPPED_SPEED then
+			car.chassis.AssemblyLinearVelocity = Vector3.zero
+			continue
+		end
+
+		-- Advance along the road spline
 		local seg = segments[car.segIndex]
 		local stepT = (car.speed * dt) / math.max(1, seg.length)
 		car.segT += stepT * car.segDir
 
-		if car.segT >= 1 then
-			car.segIndex, car.segDir = chooseNextSegment(seg.to, car.segIndex, seg.tangent * car.segDir)
-			car.segT = if car.segDir == 1 then 0 else 1
-		elseif car.segT <= 0 then
-			car.segIndex, car.segDir = chooseNextSegment(seg.from, car.segIndex, seg.tangent * car.segDir)
-			car.segT = if car.segDir == 1 then 0 else 1
+		if car.segT >= 1 or car.segT <= 0 then
+			-- Carry leftover distance onto the planned next road so speed stays perfectly even
+			local overshoot = if car.segT >= 1 then (car.segT - 1) * seg.length else -car.segT * seg.length
+			local plan = plannedNext[car]
+			if not plan then
+				planNext(car)
+				plan = plannedNext[car]
+			end
+			car.segIndex, car.segDir = plan.idx, plan.dir
+			local nextLen = math.max(1, segments[car.segIndex].length)
+			car.segT = if car.segDir == 1 then overshoot / nextLen else 1 - overshoot / nextLen
+			car.segT = math.clamp(car.segT, 0, 1)
+			planNext(car)
 		end
 
-		local targetCF = computeCarRoadCF(car.segIndex, car.segDir, car.segT, car.swerveOffset, car.swerveRoll)
-		local nextCF = car.chassis.CFrame:Lerp(targetCF, math.min(1, dt * 11))
-		car.model:PivotTo(nextCF)
+		-- Aim from the lane point at a point LOOK_AHEAD_STUDS ahead along the route, so the car
+		-- glides through corners and junctions instead of snapping to each straight segment.
+		local here = lanePoint(car.segIndex, car.segDir, car.segT)
+		local ahead = lanePointAhead(car, LOOK_AHEAD_STUDS)
+		local aim = ahead - here
+		local targetCF: CFrame
+		if aim.Magnitude > 0.05 then
+			targetCF = CFrame.lookAt(here, here + aim)
+		else
+			targetCF = computeCarRoadCF(car.segIndex, car.segDir, car.segT)
+		end
+
+		-- Frame-rate independent smoothing toward the target pose
+		local alpha = 1 - math.exp(-dt * 10)
+		car.model:PivotTo(curCF:Lerp(targetCF, alpha))
 		car.chassis.AssemblyLinearVelocity = curLook * car.speed
 	end
 end)

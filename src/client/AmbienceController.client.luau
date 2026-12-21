@@ -298,7 +298,13 @@ do -----------------------------------------------------------------------------
 --   * Custom rigs with no separate foot/leg parts fall back to a distance-based stride counter.
 --   * Landing from a jump plays one crisp landing step.
 -- The surface under the player (tarmac / indoor / grass) picks which clip set is used.
--- Clips whose SoundId is still "" in AudioManifest stay silent with zero console warnings.
+-- MOD-25: while Sound Guy's clips still have SoundId = "" (not uploaded yet), every step plays
+-- Roblox's built-in footstep sound rbxasset://sounds/action_footsteps_plastic.mp3 instead, which
+-- ships inside Studio / the client, so footsteps are audible right now. Each surface reshapes it
+-- (Tarmac crisp, Indoor tighter/lower, Grass softer) with small per-step pitch variation.
+-- As soon as a custom rbxassetid:// is pasted into AudioManifest.Footsteps for a surface, that
+-- surface automatically uses the custom clip. Roblox's default looping "Running" sound is muted
+-- only while this footstep player is active, so there is never silence and never a double echo.
 ------------------------------------------------------------------------------------
 local AudioManifest = require(Shared:WaitForChild("AudioManifest"))
 
@@ -320,6 +326,8 @@ type StepRig = {
 	right: FootTrack?,
 	wasAirborne: boolean,
 	fallbackDistance: number, -- stride accumulator used only when there are no foot parts
+	lastAnyStepAt: number, -- os.clock() of the last step played by either foot (MOD-25 safety cadence)
+	nextFallbackLeft: boolean, -- alternates feet when the safety cadence has to play a step
 }
 
 -- Tuning (edit these to taste)
@@ -358,28 +366,13 @@ local cachedHouseZone: BasePart? = nil
 --------------------------------------------------------------------------------
 -- Default Roblox walking sound: mute it and keep it muted
 --------------------------------------------------------------------------------
--- Only mute Roblox's built-in Running loop once at least one custom footstep SoundId is filled in
--- inside AudioManifest.Footsteps, so walking stays audible before you upload the .ogg files.
-local function hasAnyCustomFootstepId(): boolean
-	if not AudioManifest or not AudioManifest.Footsteps then
-		return false
-	end
-	for _, group in pairs(AudioManifest.Footsteps) do
-		if type(group) == "table" then
-			for _, entry in ipairs(group) do
-				if type(entry) == "table" and type(entry.SoundId) == "string" and entry.SoundId ~= "" then
-					return true
-				end
-			end
-		end
-	end
-	return false
-end
-
-local USE_CUSTOM_FOOTSTEPS = hasAnyCustomFootstepId()
+-- MOD-25: our foot-synced player is always active now (custom clips when uploaded, otherwise the
+-- built-in rbxasset:// footstep sound), so the default "Running" loop is always replaced by it.
+-- Set FOOTSTEPS_ENABLED = false to hand walking sounds back to Roblox's default Running loop.
+local FOOTSTEPS_ENABLED = true
 
 local function muteDefaultRunning(inst: Instance)
-	if not USE_CUSTOM_FOOTSTEPS then
+	if not FOOTSTEPS_ENABLED then
 		return
 	end
 	if inst:IsA("Sound") and inst.Name == "Running" then
@@ -467,6 +460,8 @@ local function setupCharacter(character: Model)
 		right = if right then makeFootTrack(right) else nil,
 		wasAirborne = false,
 		fallbackDistance = 0,
+		lastAnyStepAt = 0,
+		nextFallbackLeft = true,
 	}
 end
 
@@ -516,21 +511,50 @@ local function pickClip(surface: string): AudioManifest.AudioEntry?
 	if not list or #list == 0 then
 		return nil
 	end
-	local index = math.random(1, #list)
-	if #list > 1 and index == lastClipIndex[surface] then
+	-- MOD-25: only consider clips that actually have an uploaded SoundId.
+	local uploaded: { AudioManifest.AudioEntry } = {}
+	for _, entry in ipairs(list) do
+		if AudioManifest.HasSound(entry) then
+			table.insert(uploaded, entry)
+		end
+	end
+	if #uploaded == 0 then
+		return nil -- nothing uploaded for this surface yet: caller uses the built-in sound
+	end
+	local index = math.random(1, #uploaded)
+	if #uploaded > 1 and index == lastClipIndex[surface] then
 		-- Shift to a different clip so the same step never plays twice in a row.
-		index = (index % #list) + 1
+		index = (index % #uploaded) + 1
 	end
 	lastClipIndex[surface] = index
-	return list[index]
+	return uploaded[index]
 end
 
+-- MOD-25: built-in fallback footstep (ships with Roblox Studio / client, no upload needed).
+local BUILTIN_FOOTSTEP_ID = "rbxasset://sounds/action_footsteps_plastic.mp3"
+-- Per-surface shaping of the built-in step: pitch, volume, and RollOff (lower = tighter).
+local BUILTIN_SURFACE = {
+	Tarmac = { pitch = 1.04, volume = 0.55 }, -- crisp
+	Indoor = { pitch = 0.92, volume = 0.48 }, -- slightly tighter / lower
+	Grass = { pitch = 0.84, volume = 0.34 }, -- softer / muffled
+}
+local BUILTIN_STEP_SECONDS = 0.16 -- the plastic clip is a short loop; cut each step to one footfall
+local SAFETY_CADENCE = 0.9 -- seconds; if walking and no foot plant fired for this long, play a step
+
 -- speedBlend: 0 = slow walk, 1 = sprint. volumeBoost lifts landing steps slightly.
-local function playStep(rig: StepRig, footPart: BasePart, speedBlend: number, volumeBoost: number)
-	local entry = pickClip(getSurface(rig))
-	if not entry or not AudioManifest.HasSound(entry) then
-		return -- clip not uploaded yet: stay silent, no warnings
+-- Returns true if a step sound was actually started.
+-- SETTINGS: Phone > Settings > Footsteps writes LocalPlayer "TradesSetting_Footsteps" (default true).
+local function footstepsSettingOn(): boolean
+	return player:GetAttribute("TradesSetting_Footsteps") ~= false
+end
+
+local function playStep(rig: StepRig, footPart: BasePart, speedBlend: number, volumeBoost: number): boolean
+	if not footstepsSettingOn() then
+		return false -- muted by the player; Roblox's default "Running" loop stays muted too (no fallback echo)
 	end
+	local surface = getSurface(rig)
+	local entry = pickClip(surface)
+	local played = false
 	pcall(function()
 		-- Reuse one lightweight 3D Sound per foot instead of creating a new one every step.
 		local sound = footPart:FindFirstChild("TradesFootstep")
@@ -545,15 +569,41 @@ local function playStep(rig: StepRig, footPart: BasePart, speedBlend: number, vo
 			sound = s
 		end
 		local step = sound :: Sound
-		step.SoundId = entry.SoundId
-		step.PlaybackSpeed = PITCH_MIN + math.random() * (PITCH_MAX - PITCH_MIN)
-		step.Volume = entry.Volume * (0.8 + 0.3 * speedBlend) * volumeBoost
+		local jitter = PITCH_MIN + math.random() * (PITCH_MAX - PITCH_MIN)
+		local builtin = entry == nil
+		if entry then
+			-- Uploaded custom clip from AudioManifest
+			step.Looped = false
+			step.SoundId = entry.SoundId
+			step.PlaybackSpeed = jitter
+			step.Volume = entry.Volume * (0.8 + 0.3 * speedBlend) * volumeBoost
+		else
+			-- Built-in fallback, shaped per surface
+			local shape = BUILTIN_SURFACE[surface] or BUILTIN_SURFACE.Tarmac
+			step.SoundId = BUILTIN_FOOTSTEP_ID
+			step.Looped = true -- so Stop() can trim it to a single step
+			step.PlaybackSpeed = shape.pitch * jitter
+			step.Volume = shape.volume * (0.8 + 0.3 * speedBlend) * volumeBoost
+		end
 		step.TimePosition = 0
 		step:Play()
+		played = true
+		if builtin then
+			local token = os.clock()
+			step:SetAttribute("StepToken", token)
+			task.delay(BUILTIN_STEP_SECONDS / math.max(0.5, step.PlaybackSpeed), function()
+				if step.Parent and step:GetAttribute("StepToken") == token then
+					step:Stop()
+				end
+			end)
+		end
 	end)
+	if played then
+		rig.lastAnyStepAt = os.clock()
+	end
+	return played
 end
 
---------------------------------------------------------------------------------
 -- Foot-plant detection
 --------------------------------------------------------------------------------
 local function resetFootTrack(track: FootTrack)
@@ -601,7 +651,7 @@ end
 
 RunService:BindToRenderStep("TradesFootsteps", Enum.RenderPriority.Character.Value + 2, function(rawDt: number)
 	local rig = stepRig
-	if not rig or not rig.character.Parent or rig.humanoid.Health <= 0 then
+	if not FOOTSTEPS_ENABLED or not rig or not rig.character.Parent or rig.humanoid.Health <= 0 then
 		return
 	end
 	local dt = math.min(rawDt, 0.1)
@@ -648,6 +698,7 @@ RunService:BindToRenderStep("TradesFootsteps", Enum.RenderPriority.Character.Val
 			resetFootTrack(rig.right)
 		end
 		rig.fallbackDistance = 0
+		rig.lastAnyStepAt = now -- standing still / seated: no safety-cadence steps
 		return
 	end
 
@@ -657,6 +708,13 @@ RunService:BindToRenderStep("TradesFootsteps", Enum.RenderPriority.Character.Val
 		end
 		if updateFootTrack(rig.right, rig.root, debounce, now) then
 			playStep(rig, rig.right.part, speedBlend, 1)
+		end
+		-- MOD-25 safety cadence: guarantee an audible step even if a rig's foot swing never
+		-- triggers plant detection (unusual avatar / animation), alternating left / right.
+		if now - rig.lastAnyStepAt >= SAFETY_CADENCE then
+			local foot = if rig.nextFallbackLeft then rig.left.part else rig.right.part
+			rig.nextFallbackLeft = not rig.nextFallbackLeft
+			playStep(rig, foot, speedBlend, 1)
 		end
 	else
 		-- Fallback for custom avatars without separate feet/legs: one step per stride length.
@@ -668,5 +726,5 @@ RunService:BindToRenderStep("TradesFootsteps", Enum.RenderPriority.Character.Val
 	end
 end)
 
-print("[Trades] Foot-synced player footsteps ready (default Running loop muted).")
+print("[Trades] Foot-synced player footsteps ready (custom clips when uploaded, built-in footstep sound until then).")
 end

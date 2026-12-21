@@ -54,7 +54,9 @@ local function applyEntityPhysics(partOrModel: Instance, collisionGroup: string?
 		p:SetAttribute("EntityType", "Pedestrian")
 		p:SetAttribute("MaterialClass", "Flesh")
 		p:SetAttribute("SolidCollision", p.CanCollide)
-		if ragdoll and p.Name ~= "Torso" then
+		if p:GetAttribute("PedCosmetic") == true then
+			p.Massless = true -- welded hair / clothing details never add physics weight
+		elseif ragdoll and p.Name ~= "Torso" then
 			p.Massless = true -- ragdoll never stalls the van or snags on itself
 		elseif string.sub(p.Name, 1, 4) ~= "Hair" then
 			p.Massless = false
@@ -100,22 +102,23 @@ local SKIN_TONES = {
 }
 
 local TOP_COLOURS = {
-	Color3.fromRGB(48, 86, 138),
-	Color3.fromRGB(172, 58, 54),
-	Color3.fromRGB(56, 116, 84),
-	Color3.fromRGB(218, 164, 52),
-	Color3.fromRGB(84, 72, 118),
-	Color3.fromRGB(212, 214, 218),
-	Color3.fromRGB(52, 56, 64),
-	Color3.fromRGB(192, 112, 58),
-	Color3.fromRGB(64, 126, 142),
+	Color3.fromRGB(40, 58, 92), -- navy
+	Color3.fromRGB(52, 54, 60), -- charcoal
+	Color3.fromRGB(78, 86, 58), -- olive
+	Color3.fromRGB(112, 44, 52), -- burgundy
+	Color3.fromRGB(92, 116, 146), -- denim blue
+	Color3.fromRGB(196, 186, 166), -- beige
+	Color3.fromRGB(150, 152, 156), -- grey marl
+	Color3.fromRGB(36, 36, 40), -- black
+	Color3.fromRGB(70, 104, 96), -- muted teal
 }
 
 local TROUSER_COLOURS = {
-	Color3.fromRGB(42, 54, 74),
-	Color3.fromRGB(38, 40, 46),
-	Color3.fromRGB(86, 76, 64),
-	Color3.fromRGB(54, 62, 72),
+	Color3.fromRGB(44, 58, 86), -- dark denim
+	Color3.fromRGB(36, 38, 44), -- black jeans
+	Color3.fromRGB(70, 72, 76), -- charcoal chinos
+	Color3.fromRGB(122, 108, 86), -- khaki
+	Color3.fromRGB(62, 66, 54), -- olive cargos
 }
 
 local HAIR_COLOURS = {
@@ -257,6 +260,12 @@ type Ped = {
 	pauseFrom: Vector3?,
 	sidestep: boolean,
 	snapAt: number,
+	-- MOD-25 ground snapping: cached downward raycast result + smoothed sole height
+	groundHitY: number?, -- last raycast hit Y (actual top of pavement / collar / road / terrain)
+	groundRayX: number,
+	groundRayZ: number,
+	groundRayAt: number,
+	soleY: number?, -- smoothed world Y the soles are currently resting at
 	pauseTarget: Vector3?,
 	pauseSeg: number,
 	pauseDur: number,
@@ -287,71 +296,175 @@ local function makeMotor(name: string, p0: BasePart, p1: BasePart, c0: CFrame, c
 	return m
 end
 
--- Rounded hair piece: Ball part welded to the head at a head-local offset.
-local function hairBall(model: Model, head: BasePart, name: string, size: Vector3, offset: CFrame, colour: Color3, material: Enum.Material?): Part
+-- Cosmetic piece (hair, neck, sleeve, shoe, collar...) welded to a body part at a body-local offset.
+-- Welded pieces follow their body part through walking animation AND ragdoll automatically.
+local function cosmeticPiece(
+	model: Model,
+	bodyPart: BasePart,
+	name: string,
+	size: Vector3,
+	offset: CFrame,
+	colour: Color3,
+	shape: string?, -- "Ellipsoid" (default) | "Block" | "Cylinder" (cylinder axis along local X)
+	material: Enum.Material?
+): Part
 	local p = makeLimb(model, name, size, colour, material or Enum.Material.SmoothPlastic)
-	p.Shape = Enum.PartType.Ball
 	p.Massless = true
 	p.CanCollide = false
 	p.CanQuery = false
 	p.CanTouch = false
-	p.CFrame = head.CFrame * offset
+	p:SetAttribute("PedCosmetic", true) -- kept massless by applyEntityPhysics
+	local kind = shape or "Ellipsoid"
+	if kind == "Ellipsoid" then
+		-- NOTE: a Part with Shape = Ball is ALWAYS a sphere of its SMALLEST axis, so the old
+		-- stretched "hair balls" collapsed into tiny spheres buried in the head. A SpecialMesh
+		-- sphere is a true ellipsoid that fills the whole Size, so hair keeps its sculpted shape.
+		local mesh = Instance.new("SpecialMesh")
+		mesh.MeshType = Enum.MeshType.Sphere
+		mesh.Parent = p
+	elseif kind == "Cylinder" then
+		p.Shape = Enum.PartType.Cylinder
+	end
+	p.CFrame = bodyPart.CFrame * offset
 	local w = Instance.new("WeldConstraint")
-	w.Part0 = head
+	w.Part0 = bodyPart
 	w.Part1 = p
 	w.Parent = p
 	return p
 end
 
+-- Head geometry used by every hair style (head-local: +Y up, -Z = face / front, +Z = back).
+-- Head part is 1.2 x 1.2 x 1.2 with the classic Head mesh, so the rendered skull radius is ~0.6.
+
+local BEANIE_COLOURS = {
+	Color3.fromRGB(44, 62, 96), -- navy
+	Color3.fromRGB(128, 42, 46), -- burgundy
+	Color3.fromRGB(74, 84, 58), -- olive
+	Color3.fromRGB(62, 64, 70), -- charcoal
+	Color3.fromRGB(176, 160, 132), -- beige
+}
+
+-- 6 hair styles. Every piece is an ellipsoid that pokes OUTSIDE the 0.6 skull radius on the
+-- top / sides / back, while its front stays behind the forehead so the face is never covered.
 local function buildPedHair(model: Model, head: BasePart, index: number, hairCol: Color3)
-	local style = (index % 5) + 1
+	local style = (index % 6) + 1
 	model:SetAttribute("HairStyle", style)
-	-- Head-local axes: +Y up, +Z toward the BACK of the head (face decal is on Front = -Z).
+	local function hair(name: string, size: Vector3, offset: CFrame, colour: Color3?, material: Enum.Material?)
+		return cosmeticPiece(model, head, name, size, offset, colour or hairCol, "Ellipsoid", material)
+	end
+
 	if style == 1 then
-		-- Rounded short crop: low dome over the crown + side/back wrap hugging the skull
-		hairBall(model, head, "Hair", Vector3.new(1.46, 0.92, 1.38), CFrame.new(0, 0.42, 0.16), hairCol)
-		hairBall(model, head, "HairBack", Vector3.new(1.36, 1.00, 0.70), CFrame.new(0, 0.12, 0.46), hairCol)
-		hairBall(model, head, "HairSideL", Vector3.new(0.30, 0.78, 1.05), CFrame.new(-0.66, 0.14, 0.16), hairCol)
-		hairBall(model, head, "HairSideR", Vector3.new(0.30, 0.78, 1.05), CFrame.new(0.66, 0.14, 0.16), hairCol)
+		-- Short crop: full crown + back + tapered sides
+		hair("Hair", Vector3.new(1.40, 0.74, 1.38), CFrame.new(0, 0.40, 0.08))
+		hair("HairBack", Vector3.new(1.30, 0.86, 0.62), CFrame.new(0, 0.08, 0.40))
+		hair("HairSideL", Vector3.new(0.26, 0.62, 0.96), CFrame.new(-0.60, 0.12, 0.16))
+		hair("HairSideR", Vector3.new(0.26, 0.62, 0.96), CFrame.new(0.60, 0.12, 0.16))
 	elseif style == 2 then
-		-- Swept fringe sitting high on the forehead hairline + rounded back hair
-		hairBall(model, head, "Hair", Vector3.new(1.44, 0.86, 1.34), CFrame.new(0, 0.45, 0.17), hairCol)
-		hairBall(model, head, "HairFringe", Vector3.new(1.10, 0.36, 0.50), CFrame.new(-0.10, 0.62, -0.24) * CFrame.Angles(0, math.rad(-14), math.rad(8)), hairCol)
-		hairBall(model, head, "HairBack", Vector3.new(1.34, 1.05, 0.66), CFrame.new(0, 0.08, 0.48), hairCol)
-		hairBall(model, head, "HairSideL", Vector3.new(0.28, 0.72, 1.00), CFrame.new(-0.66, 0.16, 0.14), hairCol)
-		hairBall(model, head, "HairSideR", Vector3.new(0.28, 0.72, 1.00), CFrame.new(0.66, 0.16, 0.14), hairCol)
+		-- Swept quiff / fringe: crown pushed up and slightly forward on top, with a side part
+		hair("Hair", Vector3.new(1.38, 0.70, 1.36), CFrame.new(0, 0.42, 0.10))
+		hair("HairFringe", Vector3.new(1.12, 0.40, 0.62), CFrame.new(0.06, 0.58, -0.30) * CFrame.Angles(math.rad(-12), math.rad(-10), math.rad(6)))
+		hair("HairBack", Vector3.new(1.28, 0.84, 0.60), CFrame.new(0, 0.08, 0.42))
+		hair("HairSideL", Vector3.new(0.26, 0.58, 0.94), CFrame.new(-0.60, 0.14, 0.16))
+		hair("HairSideR", Vector3.new(0.26, 0.58, 0.94), CFrame.new(0.60, 0.14, 0.16))
 	elseif style == 3 then
-		-- Shoulder-length bob: crown + left/right/back strands falling beside the cheeks (behind face plane)
-		hairBall(model, head, "Hair", Vector3.new(1.50, 0.98, 1.40), CFrame.new(0, 0.42, 0.17), hairCol)
-		hairBall(model, head, "HairBack", Vector3.new(1.46, 1.70, 0.72), CFrame.new(0, -0.30, 0.50), hairCol)
-		hairBall(model, head, "HairSideL", Vector3.new(0.36, 1.70, 1.05), CFrame.new(-0.70, -0.30, 0.18), hairCol)
-		hairBall(model, head, "HairSideR", Vector3.new(0.36, 1.70, 1.05), CFrame.new(0.70, -0.30, 0.18), hairCol)
+		-- Shoulder-length bob: crown + long back + side panels falling beside the cheeks (behind the face)
+		hair("Hair", Vector3.new(1.44, 0.76, 1.40), CFrame.new(0, 0.40, 0.08))
+		hair("HairBack", Vector3.new(1.40, 1.55, 0.62), CFrame.new(0, -0.28, 0.44))
+		hair("HairSideL", Vector3.new(0.32, 1.45, 0.98), CFrame.new(-0.62, -0.26, 0.18))
+		hair("HairSideR", Vector3.new(0.32, 1.45, 0.98), CFrame.new(0.62, -0.26, 0.18))
 	elseif style == 4 then
-		-- Bun / ponytail with rounded crown
-		hairBall(model, head, "Hair", Vector3.new(1.44, 0.90, 1.36), CFrame.new(0, 0.43, 0.17), hairCol)
-		hairBall(model, head, "HairBack", Vector3.new(1.32, 0.95, 0.64), CFrame.new(0, 0.12, 0.48), hairCol)
-		hairBall(model, head, "HairSideL", Vector3.new(0.28, 0.70, 1.00), CFrame.new(-0.66, 0.16, 0.16), hairCol)
-		hairBall(model, head, "HairSideR", Vector3.new(0.28, 0.70, 1.00), CFrame.new(0.66, 0.16, 0.16), hairCol)
+		-- Bun (even index) or ponytail (odd index) over a neat pulled-back crown
+		hair("Hair", Vector3.new(1.38, 0.70, 1.36), CFrame.new(0, 0.42, 0.10))
+		hair("HairBack", Vector3.new(1.28, 0.86, 0.60), CFrame.new(0, 0.08, 0.42))
+		hair("HairSideL", Vector3.new(0.24, 0.56, 0.92), CFrame.new(-0.60, 0.14, 0.16))
+		hair("HairSideR", Vector3.new(0.24, 0.56, 0.92), CFrame.new(0.60, 0.14, 0.16))
 		if index % 2 == 0 then
-			hairBall(model, head, "HairBun", Vector3.new(0.66, 0.66, 0.66), CFrame.new(0, 0.62, 0.62), hairCol)
+			hair("HairBun", Vector3.new(0.62, 0.62, 0.62), CFrame.new(0, 0.46, 0.66))
 		else
-			hairBall(model, head, "HairPonytail", Vector3.new(0.50, 1.30, 0.50), CFrame.new(0, -0.05, 0.82) * CFrame.Angles(math.rad(-12), 0, 0), hairCol)
+			hair("HairPonytail", Vector3.new(0.46, 1.25, 0.46), CFrame.new(0, -0.10, 0.74) * CFrame.Angles(math.rad(-14), 0, 0))
 		end
+	elseif style == 5 then
+		-- Curly dome: rounded crown plus soft curls around the sides and back
+		hair("Hair", Vector3.new(1.50, 0.92, 1.48), CFrame.new(0, 0.40, 0.08))
+		hair("HairBack", Vector3.new(1.40, 1.00, 0.70), CFrame.new(0, 0.10, 0.42))
+		hair("HairCurlL", Vector3.new(0.42, 0.46, 0.46), CFrame.new(-0.64, 0.30, -0.05))
+		hair("HairCurlR", Vector3.new(0.42, 0.46, 0.46), CFrame.new(0.64, 0.30, -0.05))
+		hair("HairCurlBack", Vector3.new(0.60, 0.56, 0.46), CFrame.new(0, 0.34, 0.62))
 	else
-		-- Neat knitted beanie / cap with a rounded brim band
-		local beanieCols = {
-			Color3.fromRGB(52, 78, 122),
-			Color3.fromRGB(140, 44, 48),
-			Color3.fromRGB(58, 96, 70),
-			Color3.fromRGB(70, 70, 76),
-			Color3.fromRGB(196, 150, 62),
-		}
-		local beanieCol = beanieCols[(index % #beanieCols) + 1]
-		hairBall(model, head, "Hair", Vector3.new(1.52, 1.02, 1.40), CFrame.new(0, 0.44, 0.18), beanieCol, Enum.Material.Fabric)
-		hairBall(model, head, "HairBrim", Vector3.new(1.56, 0.34, 1.42), CFrame.new(0, 0.36, 0.18), beanieCol:Lerp(Color3.new(0, 0, 0), 0.18), Enum.Material.Fabric)
-		-- small tufts of real hair peeking out at the sides/back under the beanie
-		hairBall(model, head, "HairSideL", Vector3.new(0.22, 0.42, 0.70), CFrame.new(-0.66, 0.08, 0.20), hairCol)
-		hairBall(model, head, "HairSideR", Vector3.new(0.22, 0.42, 0.70), CFrame.new(0.66, 0.08, 0.20), hairCol)
+		-- Fitted knitted beanie with a folded brim band and hair peeking out underneath
+		local beanieCol = BEANIE_COLOURS[(index % #BEANIE_COLOURS) + 1]
+		hair("Hair", Vector3.new(1.46, 0.92, 1.44), CFrame.new(0, 0.40, 0.06), beanieCol, Enum.Material.Fabric)
+		hair("HairBrim", Vector3.new(1.50, 0.30, 1.48), CFrame.new(0, 0.30, 0.06), beanieCol:Lerp(Color3.new(0, 0, 0), 0.2), Enum.Material.Fabric)
+		hair("HairSideL", Vector3.new(0.22, 0.40, 0.72), CFrame.new(-0.61, 0.06, 0.18))
+		hair("HairSideR", Vector3.new(0.22, 0.40, 0.72), CFrame.new(0.61, 0.06, 0.18))
+		hair("HairBack", Vector3.new(1.10, 0.36, 0.40), CFrame.new(0, 0.04, 0.52))
+	end
+end
+
+-- Clean Jailbreak-style outfit details: neck, sleeves + skin forearms/hands, shoes, collar,
+-- belt, and an occasional backpack or hi-vis vest. All cosmetic and welded to the rig.
+local SHOE_COLOURS = {
+	Color3.fromRGB(236, 236, 232), -- white trainers
+	Color3.fromRGB(34, 34, 38), -- black trainers
+	Color3.fromRGB(70, 50, 38), -- brown boots
+	Color3.fromRGB(52, 62, 84), -- navy trainers
+}
+local SOLE_COLOUR = Color3.fromRGB(228, 228, 224)
+local HI_VIS = Color3.fromRGB(214, 226, 52)
+
+local function buildPedOutfit(
+	model: Model,
+	torso: BasePart,
+	head: BasePart,
+	leftArm: BasePart,
+	rightArm: BasePart,
+	leftLeg: BasePart,
+	rightLeg: BasePart,
+	index: number,
+	skin: Color3,
+	topCol: Color3,
+	legCol: Color3
+)
+	-- Neck (vertical cylinder) sitting in the join between torso top and head bottom
+	cosmeticPiece(model, torso, "Neck", Vector3.new(0.50, 0.60, 0.60), CFrame.new(0, 1.02, 0) * CFrame.Angles(0, 0, math.rad(90)), skin, "Cylinder")
+
+	-- Collar: thin band of a slightly darker shirt tone around the neckline
+	cosmeticPiece(model, torso, "Collar", Vector3.new(0.86, 0.14, 0.72), CFrame.new(0, 0.96, -0.02), topCol:Lerp(Color3.new(0, 0, 0), 0.25), "Block")
+
+	-- Belt at the waist
+	cosmeticPiece(model, torso, "Belt", Vector3.new(2.04, 0.16, 1.04), CFrame.new(0, -0.92, 0), Color3.fromRGB(46, 34, 26), "Block")
+
+	-- Arms: sleeve on the upper arm, skin-toned forearm + hand below it.
+	-- Short sleeves on ~40% of pedestrians, long sleeves on the rest.
+	local shortSleeve = (index % 5) < 2
+	model:SetAttribute("ShortSleeves", shortSleeve)
+	local sleeveLen = if shortSleeve then 0.62 else 1.25
+	local function dressArm(arm: BasePart, side: string)
+		-- arm local: top +1.0, bottom -1.0; sleeve starts at the shoulder top
+		cosmeticPiece(model, arm, "Sleeve" .. side, Vector3.new(0.91, sleeveLen, 0.91), CFrame.new(0, 1.0 - sleeveLen / 2, 0), topCol, "Block")
+		local foreLen = 2.0 - sleeveLen + 0.02
+		cosmeticPiece(model, arm, "Forearm" .. side, Vector3.new(0.87, foreLen, 0.87), CFrame.new(0, -1.0 + foreLen / 2 - 0.01, 0), skin, "Block")
+		cosmeticPiece(model, arm, "Hand" .. side, Vector3.new(0.80, 0.34, 0.80), CFrame.new(0, -0.86, 0), skin, "Ellipsoid")
+	end
+	dressArm(leftArm, "L")
+	dressArm(rightArm, "R")
+
+	-- Shoes: trainer / boot body + crisp sole at the bottom of each leg
+	local shoeCol = SHOE_COLOURS[(index % #SHOE_COLOURS) + 1]
+	local soleCol = if shoeCol == SOLE_COLOUR then Color3.fromRGB(60, 60, 64) else SOLE_COLOUR
+	local function dressLeg(leg: BasePart, side: string)
+		cosmeticPiece(model, leg, "Shoe" .. side, Vector3.new(0.96, 0.36, 1.14), CFrame.new(0, -0.82, -0.10), shoeCol, "Block")
+		cosmeticPiece(model, leg, "Sole" .. side, Vector3.new(0.98, 0.10, 1.16), CFrame.new(0, -0.95, -0.10), soleCol, "Block")
+	end
+	dressLeg(leftLeg, "L")
+	dressLeg(rightLeg, "R")
+
+	-- Occasional extras: backpack (~1 in 4) or hi-vis trades vest (~1 in 7)
+	if index % 4 == 1 then
+		cosmeticPiece(model, torso, "Backpack", Vector3.new(1.40, 1.50, 0.56), CFrame.new(0, 0.05, 0.76), Color3.fromRGB(40, 44, 52):Lerp(topCol, 0.25), "Block")
+	elseif index % 7 == 3 then
+		cosmeticPiece(model, torso, "HiVisVest", Vector3.new(2.06, 1.30, 1.06), CFrame.new(0, 0.10, 0), HI_VIS, "Block")
+		cosmeticPiece(model, torso, "HiVisStripe", Vector3.new(2.08, 0.14, 1.08), CFrame.new(0, 0.05, 0), Color3.fromRGB(210, 212, 214), "Block")
 	end
 end
 
@@ -373,7 +486,7 @@ local function createPedRig(index: number, isChatNPC: boolean): Ped
 	local head = makeLimb(model, "Head", Vector3.new(1.2, 1.2, 1.2), skin)
 	local headMesh = Instance.new("SpecialMesh")
 	headMesh.MeshType = Enum.MeshType.Head
-	headMesh.Scale = Vector3.new(1.25, 1.25, 1.25)
+	headMesh.Scale = Vector3.new(1.0, 1.0, 1.0) -- classic head mesh renders ~1.2 studs: matches the player head
 	headMesh.Parent = head
 	head.CanCollide = true
 
@@ -394,6 +507,8 @@ local function createPedRig(index: number, isChatNPC: boolean): Ped
 	local rightArm = makeLimb(model, "RightArm", Vector3.new(0.85, 2.0, 0.85), topCol)
 	local leftLeg = makeLimb(model, "LeftLeg", Vector3.new(0.9, 2.0, 0.9), legCol)
 	local rightLeg = makeLimb(model, "RightLeg", Vector3.new(0.9, 2.0, 0.9), legCol)
+
+	buildPedOutfit(model, torso, head, leftArm, rightArm, leftLeg, rightLeg, index, skin, topCol, legCol)
 
 	local neck = makeMotor("Neck", torso, head, CFrame.new(0, 1.0, 0), CFrame.new(0, -0.6, 0))
 	local leftShoulder = makeMotor("LeftShoulder", torso, leftArm, CFrame.new(-1.4, 0.8, 0), CFrame.new(0, 0.8, 0))
@@ -529,6 +644,11 @@ local function createPedRig(index: number, isChatNPC: boolean): Ped
 		startleClock = -100,
 		sidestep = false,
 		snapAt = 0,
+		groundHitY = nil,
+		groundRayX = math.huge,
+		groundRayZ = math.huge,
+		groundRayAt = -100,
+		soleY = nil,
 		pauseTarget = nil,
 		pauseSeg = segIdx,
 		pauseDur = 0,
@@ -957,6 +1077,98 @@ local function advanceStride(ped: Ped, dt: number)
 	end
 end
 
+--------------------------------------------------------------------------------
+-- MOD-25: Pedestrian ground snapping (fixes feet / lower legs sinking into pavements)
+-- Root cause: every placement used a formula height, "road centreline Y + 3.1". The torso
+-- centre sits exactly 3.0 studs above the soles (hip joint 1.0 below the torso centre, plus
+-- the 2.0-stud leg hanging 1.0 below the hip), so the soles landed at roadY + 0.1. But the
+-- town pavement slabs, kerbs and junction collars are 0.44 thick and sit ON the road deck,
+-- so their TOP is ~0.28-0.31 above the road: the soles were ~0.2 studs INSIDE the paving.
+-- Fleeing peds on grass used the terrain formula, which ignores the real sculpted Terrain,
+-- plinths and props.
+-- Fix: a throttled downward Workspace:Raycast finds the ACTUAL top surface under each
+-- pedestrian, and the torso is placed at hit.Y + ROOT_TO_SOLE so the soles rest on top.
+--------------------------------------------------------------------------------
+
+-- Vertical gap from the torso (PrimaryPart) centre down to the bottom of the legs.
+-- Measured from the rig itself so it stays correct if the leg size / hip joints ever change.
+local function measureRootToSole(ped: Ped): number
+	local hip = ped.leftHip
+	local leg = ped.leftLeg
+	-- Leg hangs straight down at rest: sole = torsoY + hip.C0.Y - hip.C1.Y - leg.Size.Y / 2
+	return -(hip.C0.Y - hip.C1.Y - leg.Size.Y * 0.5)
+end
+
+local SOLE_CLEARANCE = 0.02 -- tiny lift so soles never z-fight / kiss into the surface
+local GROUND_RAY_UP = 12 -- ray starts this far above the formula height
+local GROUND_RAY_LEN = 28 -- ...and travels straight down this far
+local GROUND_RAY_INTERVAL = 0.1 -- seconds between raycasts per pedestrian (throttle)
+local GROUND_RAY_MOVE = 0.35 -- ...or re-cast early once the ped moved this far (X/Z)
+local SOLE_RISE_RATE = 22 -- smoothing rate when stepping UP onto a kerb / collar
+local SOLE_FALL_RATE = 12 -- smoothing rate when stepping DOWN
+local FORMULA_ROOT_LIFT = 3.1 -- legacy placement offset used by every caller (surface + 3.1)
+
+local groundRayParams = RaycastParams.new()
+groundRayParams.FilterType = Enum.RaycastFilterType.Exclude
+groundRayParams.IgnoreWater = true
+groundRayParams.RespectCanCollide = true -- ignore purely visual, non-collidable parts
+
+-- Refreshed once per server frame: ignore pedestrians, traffic, player vans and player characters.
+local function refreshGroundRayFilter()
+	local exclude: { Instance } = { pedFolder }
+	for _, name in ipairs({ "TradesTraffic", "TradesPlayerVans", "TradesVan" }) do
+		local f = Workspace:FindFirstChild(name)
+		if f then
+			table.insert(exclude, f)
+		end
+	end
+	for _, child in ipairs(Workspace:GetChildren()) do
+		if child:IsA("Model") and child:GetAttribute("IsTradesVehicle") == true then
+			table.insert(exclude, child)
+		end
+	end
+	for _, plr in ipairs(Players:GetPlayers()) do
+		if plr.Character then
+			table.insert(exclude, plr.Character)
+		end
+	end
+	groundRayParams.FilterDescendantsInstances = exclude
+end
+
+-- Returns the world Y the pedestrian's TORSO centre should have so its soles rest on the real ground.
+-- approxRootY is the caller's formula height (surface estimate + 3.1).
+local function groundSnappedRootY(ped: Ped, x: number, z: number, approxRootY: number, dt: number, snap: boolean): number
+	local rootToSole = measureRootToSole(ped)
+	local approxGroundY = approxRootY - FORMULA_ROOT_LIFT
+	local now = os.clock()
+	local moved = math.sqrt((x - ped.groundRayX) ^ 2 + (z - ped.groundRayZ) ^ 2)
+	if snap or ped.groundRayAt < 0 or now - ped.groundRayAt >= GROUND_RAY_INTERVAL or moved >= GROUND_RAY_MOVE then
+		local origin = Vector3.new(x, approxGroundY + GROUND_RAY_UP, z)
+		local hit = Workspace:Raycast(origin, Vector3.new(0, -GROUND_RAY_LEN, 0), groundRayParams)
+		-- Reject implausible hits (e.g. a roof / canopy far above the street) and keep the formula.
+		if hit and math.abs(hit.Position.Y - approxGroundY) <= 6 then
+			ped.groundHitY = hit.Position.Y
+		else
+			ped.groundHitY = nil -- no hit / implausible hit: fall back to the formula height
+		end
+		ped.groundRayX, ped.groundRayZ, ped.groundRayAt = x, z, now
+	end
+
+	-- Target sole height: real surface if the ray hit, otherwise the old formula estimate.
+	local targetSole = if ped.groundHitY ~= nil then (ped.groundHitY :: number) else approxGroundY
+	targetSole += SOLE_CLEARANCE
+
+	local cur = ped.soleY
+	if snap or cur == nil or math.abs(targetSole - cur) > 4 then
+		cur = targetSole -- spawn / teleport / pooling recycle: place exactly
+	else
+		local rate = if targetSole > cur then SOLE_RISE_RATE else SOLE_FALL_RATE
+		cur += (targetSole - cur) * (1 - math.exp(-rate * dt))
+	end
+	ped.soleY = cur
+	return cur + rootToSole
+end
+
 local function placeSmooth(ped: Ped, pos: Vector3, dir: Vector3, dt: number, turnRate: number, hop: number?)
 	local flat = Vector3.new(dir.X, 0, dir.Z)
 	local cur = ped.faceYaw
@@ -976,11 +1188,17 @@ local function placeSmooth(ped: Ped, pos: Vector3, dir: Vector3, dt: number, tur
 	local panic = if ped.state == "Flee" then 1 else 0
 	local c = math.cos(ped.stridePhase)
 	local bobAmp = (0.10 + 0.08 * panic) * amp
-	local bob = math.abs(c) * bobAmp - 0.5 * bobAmp
+	-- MOD-25: bob only rises from the contact height (was centred, dipping to -0.5 * bobAmp,
+	-- which pushed the soles into the ground on every stride).
+	local bob = math.abs(c) * bobAmp
 	local leanTarget = math.rad(10) * panic * amp + math.clamp((ped.speedSmooth - 9) / 6, 0, 1) * math.rad(4) * (1 - panic)
 	ped.lean += (leanTarget - ped.lean) * (1 - math.exp(-6 * dt))
 	local twist = math.rad(5) * math.sin(ped.stridePhase) * amp * (1 - 0.4 * panic)
-	ped.torso.CFrame = CFrame.new(pos + Vector3.new(0, bob + (hop or 0), 0))
+	-- MOD-25: snap the torso height to the real ground under (pos.X, pos.Z)
+	local snapped = os.clock() - ped.snapAt < 0.15
+	local rootY = groundSnappedRootY(ped, pos.X, pos.Z, pos.Y, dt, snapped)
+	ped.lastY = rootY
+	ped.torso.CFrame = CFrame.new(pos.X, rootY + bob + (hop or 0), pos.Z)
 		* CFrame.Angles(0, newYaw, 0)
 		* CFrame.Angles(0, twist, 0)
 		* CFrame.Angles(-ped.lean, 0, 0)
@@ -1069,6 +1287,7 @@ end
 
 RunService.Heartbeat:Connect(function(rawDt: number)
 	local dt = math.min(rawDt, 0.05)
+	refreshGroundRayFilter() -- MOD-25
 
 	local playerPositions: { Vector3 } = {}
 	for _, plr in ipairs(Players:GetPlayers()) do
@@ -1246,6 +1465,8 @@ RunService.Heartbeat:Connect(function(rawDt: number)
 			end
 		elseif ped.state == "Chat" then
 			-- MOD-19: chat nods / gestures are animated client-side at 60 FPS.
+			-- MOD-25: keep grounded on the real pavement (chat NPCs are never moved otherwise).
+			placeSmooth(ped, ped.homeCF.Position, ped.homeCF.LookVector, stepDt, 6)
 			ped.phase += stepDt * 3.2
 			ped.chatTimer -= stepDt
 			if ped.chatTimer <= 0 then
