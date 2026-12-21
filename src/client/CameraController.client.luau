@@ -65,6 +65,11 @@ local yaw = 0
 local pitch = math.rad(-8)
 local altHeld = false
 
+-- MOD-26 mouse-look fallback state (see readLookDelta below).
+local pendingMoveDelta = Vector2.zero -- summed InputChanged MouseMovement deltas since the last frame
+local lastMouseLocation: Vector2? = nil -- previous GetMouseLocation() sample
+local LOOK_SPIKE_PIXELS = 300 -- ignore single-frame jumps bigger than this (cursor re-centring / window refocus)
+
 local currentDistance = MODES[DEFAULT_MODE].distance
 local currentShoulder = MODES[DEFAULT_MODE].shoulder
 local currentHeight = MODES[DEFAULT_MODE].height
@@ -272,6 +277,42 @@ UserInputService.InputEnded:Connect(function(input: InputObject)
 	end
 end)
 
+-- MOD-26: record raw mouse movement. Used only as a fallback when GetMouseDelta() reports nothing.
+UserInputService.InputChanged:Connect(function(input: InputObject)
+	if input.UserInputType == Enum.UserInputType.MouseMovement then
+		pendingMoveDelta += Vector2.new(input.Delta.X, input.Delta.Y)
+	end
+end)
+
+-- MOD-26: robust mouse-look delta.
+-- GetMouseDelta() (and InputChanged deltas) are only non-zero while the engine really has the mouse
+-- locked. If anything stops the LockCenter request from taking effect (a Modal GuiButton anywhere in
+-- PlayerGui, the default camera module, Studio focus quirks), both report (0, 0) and the camera
+-- cannot look around at all. Fallback: the change in UserInputService:GetMouseLocation() between
+-- frames, which still tracks the free cursor. While the mouse IS locked the cursor stays pinned, so
+-- the location delta is ~0 and normal locked behaviour (including unlimited turning) is unchanged.
+local function readLookDelta(): Vector2
+	local delta = UserInputService:GetMouseDelta()
+	local moveDelta = pendingMoveDelta
+	pendingMoveDelta = Vector2.zero
+	local location = UserInputService:GetMouseLocation()
+	local previous = lastMouseLocation
+	lastMouseLocation = location
+	if delta.Magnitude > 0.001 then
+		return delta
+	end
+	if moveDelta.Magnitude > 0.001 then
+		return moveDelta
+	end
+	if previous then
+		local locationDelta = location - previous
+		if locationDelta.Magnitude > 0.001 and locationDelta.Magnitude < LOOK_SPIKE_PIXELS then
+			return locationDelta
+		end
+	end
+	return Vector2.zero
+end
+
 -- Swallow the mouse wheel so Roblox's zoom never fights the fixed GTA view distances.
 ContextActionService:BindActionAtPriority("TradesBlockScrollZoom", function()
 	-- Let the scroll wheel through while the full map is open so it can zoom the map.
@@ -349,6 +390,9 @@ local function updateCamera(dt: number)
 	-- The opening title screen (IntroController) owns the camera while its cinematic shots and
 	-- the PLAY drop-in are running; it releases "TradesCinematicCamera" when handing back.
 	if player:GetAttribute("TradesCinematicCamera") == true then
+		-- MOD-26: discard mouse samples gathered during the intro cinematic.
+		pendingMoveDelta = Vector2.zero
+		lastMouseLocation = nil
 		return
 	end
 	camera.CameraType = Enum.CameraType.Scriptable
@@ -357,10 +401,13 @@ local function updateCamera(dt: number)
 	if free then
 		UserInputService.MouseBehavior = Enum.MouseBehavior.Default
 		UserInputService.MouseIconEnabled = true
+		-- MOD-26: keep fallback samples fresh so closing an overlay never produces a look jump.
+		pendingMoveDelta = Vector2.zero
+		lastMouseLocation = UserInputService:GetMouseLocation()
 	else
 		UserInputService.MouseBehavior = Enum.MouseBehavior.LockCenter
 		UserInputService.MouseIconEnabled = false
-		local delta = UserInputService:GetMouseDelta()
+		local delta = readLookDelta() -- MOD-26: GetMouseDelta with movement/location fallbacks
 		if math.abs(delta.X) + math.abs(delta.Y) > 0.5 then
 			sosLookIdle = 0
 		else

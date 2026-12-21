@@ -120,6 +120,7 @@ type PlayerProgress = {
 	rank: string,
 	messages: { MessageItem },
 	introSent: boolean,
+	completedTutorial: boolean, -- TUTORIAL: first-login Circuit Board tutorial finished (saved in TradesPlayerData_v1)
 	dataLoaded: boolean,
 	dirty: boolean,
 	lastSaveAt: number,
@@ -319,6 +320,7 @@ local function initPlayer(player: Player): PlayerProgress
 			},
 		},
 		introSent = false,
+		completedTutorial = false,
 		dataLoaded = false,
 		dirty = false,
 		lastSaveAt = 0,
@@ -440,6 +442,7 @@ local function savePlayerData(player: Player, force: boolean?)
 		completedJobs = st.completedJobs,
 		jobsCompletedCount = st.jobsCompletedCount,
 		branch = st.selectedBranch,
+		completedTutorial = st.completedTutorial, -- TUTORIAL
 	}
 	pcall(function()
 		(playerDataStore :: DataStore):SetAsync("u_" .. tostring(player.UserId), data)
@@ -490,9 +493,69 @@ local function loadPlayerData(player: Player)
 	if type(saved.branch) == "string" then
 		st.selectedBranch = saved.branch
 	end
+	-- TUTORIAL: restore the first-login tutorial flag (missing on older saves = not completed)
+	if saved.completedTutorial == true then
+		st.completedTutorial = true
+	end
 
 	syncStatsAndAttributes(player, st)
 	pushState(player, nil)
+end
+
+--------------------------------------------------------------------------------
+-- TUTORIAL: server-only API used by TutorialService.server.luau
+-- ServerStorage/TradesTutorialAPI (BindableFunction) actions:
+--   "IsLoaded"  -> boolean (this player's saved profile has finished loading)
+--   "Get"       -> boolean (completedTutorial)
+--   "Complete"  -> (newlyCompleted: boolean, cash: number, xp: number)
+--                  Marks the tutorial complete, awards the £75 / 50 XP starter bonus once,
+--                  and force-saves the profile. Calling it again never re-awards.
+--------------------------------------------------------------------------------
+local ServerStorage = game:GetService("ServerStorage")
+local TUTORIAL_BONUS_CASH = 75
+local TUTORIAL_BONUS_XP = 50
+
+local tutorialApi = ServerStorage:FindFirstChild("TradesTutorialAPI")
+if not tutorialApi then
+	local bf = Instance.new("BindableFunction")
+	bf.Name = "TradesTutorialAPI"
+	bf.Parent = ServerStorage
+	tutorialApi = bf
+end
+
+;(tutorialApi :: BindableFunction).OnInvoke = function(action: string, player: Player): ...any
+	if typeof(player) ~= "Instance" or not player:IsA("Player") then
+		return false
+	end
+	local st = initPlayer(player)
+	if action == "IsLoaded" then
+		return st.dataLoaded
+	elseif action == "Get" then
+		return st.completedTutorial
+	elseif action == "Complete" then
+		if st.completedTutorial then
+			return false, 0, 0
+		end
+		st.completedTutorial = true
+
+		-- Starter bonus: cash goes to leaderstats (saved by savePlayerData), XP uses the same
+		-- uncapped level-up loop as job payouts.
+		getCashValue(player).Value += TUTORIAL_BONUS_CASH
+		st.xp += TUTORIAL_BONUS_XP
+		st.totalXp += TUTORIAL_BONUS_XP
+		while st.xp >= TradeJobsCatalog.XPForNextLevel(st.level) do
+			st.xp -= TradeJobsCatalog.XPForNextLevel(st.level)
+			st.level += 1
+		end
+		st.rank = TradeJobsCatalog.GetRankForLevel(st.level)
+		syncStatsAndAttributes(player, st)
+		pushState(player)
+
+		st.dirty = true
+		task.spawn(savePlayerData, player, true)
+		return true, TUTORIAL_BONUS_CASH, TUTORIAL_BONUS_XP
+	end
+	return false
 end
 
 -- Periodic dirty-player autosave (every 90 s)

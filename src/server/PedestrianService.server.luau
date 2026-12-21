@@ -344,60 +344,86 @@ local BEANIE_COLOURS = {
 	Color3.fromRGB(176, 160, 132), -- beige
 }
 
--- 6 hair styles. Every piece is an ellipsoid that pokes OUTSIDE the 0.6 skull radius on the
--- top / sides / back, while its front stays behind the forehead so the face is never covered.
+-- 6 Jailbreak-style hair / headwear styles built from clean, solid Block/cap shells that sit
+-- strictly OUTSIDE the 1.2x1.2x1.2 Head cylinder (radius 0.60, Y in [-0.60, +0.60]).
+-- Why Blocks instead of thin ellipsoids? Ellipsoids curve inward near their edges, causing the
+-- top rim and sides of the Roblox Head cylinder to poke through as patchy clipping blotches.
+-- Every outer shell face here clears +-0.60 by >= 0.08 studs and stays above Y >= +0.33 at the
+-- forehead (Z = -0.60), so eyes/face are 100% unobstructed and the skull never pokes through.
+local CAP_COLOURS = {
+	Color3.fromRGB(36, 48, 72), -- navy
+	Color3.fromRGB(42, 44, 48), -- charcoal
+	Color3.fromRGB(132, 38, 42), -- red
+	Color3.fromRGB(58, 76, 54), -- olive
+	Color3.fromRGB(184, 152, 62), -- ochre
+}
+
 local function buildPedHair(model: Model, head: BasePart, index: number, hairCol: Color3)
 	local style = (index % 6) + 1
 	model:SetAttribute("HairStyle", style)
-	local function hair(name: string, size: Vector3, offset: CFrame, colour: Color3?, material: Enum.Material?)
-		return cosmeticPiece(model, head, name, size, offset, colour or hairCol, "Ellipsoid", material)
+	local function part(
+		name: string,
+		size: Vector3,
+		offset: CFrame,
+		colour: Color3?,
+		shape: string?,
+		material: Enum.Material?
+	)
+		return cosmeticPiece(model, head, name, size, offset, colour or hairCol, shape or "Block", material)
 	end
 
 	if style == 1 then
-		-- Short crop: full crown + back + tapered sides
-		hair("Hair", Vector3.new(1.40, 0.74, 1.38), CFrame.new(0, 0.40, 0.08))
-		hair("HairBack", Vector3.new(1.30, 0.86, 0.62), CFrame.new(0, 0.08, 0.40))
-		hair("HairSideL", Vector3.new(0.26, 0.62, 0.96), CFrame.new(-0.60, 0.12, 0.16))
-		hair("HairSideR", Vector3.new(0.26, 0.62, 0.96), CFrame.new(0.60, 0.12, 0.16))
+		-- Short crop: solid crown cap + layered top tuft + full back + sideburns (>= 0.08 stud clearance)
+		part("Hair", Vector3.new(1.38, 0.34, 1.40), CFrame.new(0, 0.56, 0.02))
+		part("HairTop", Vector3.new(1.36, 0.14, 1.36), CFrame.new(0, 0.74, 0.02))
+		part("HairBack", Vector3.new(1.38, 0.88, 0.24), CFrame.new(0, 0.08, 0.60))
+		part("HairSideL", Vector3.new(0.18, 0.68, 0.86), CFrame.new(-0.61, 0.16, 0.26))
+		part("HairSideR", Vector3.new(0.18, 0.68, 0.86), CFrame.new(0.61, 0.16, 0.26))
 	elseif style == 2 then
-		-- Swept quiff / fringe: crown pushed up and slightly forward on top, with a side part
-		hair("Hair", Vector3.new(1.38, 0.70, 1.36), CFrame.new(0, 0.42, 0.10))
-		hair("HairFringe", Vector3.new(1.12, 0.40, 0.62), CFrame.new(0.06, 0.58, -0.30) * CFrame.Angles(math.rad(-12), math.rad(-10), math.rad(6)))
-		hair("HairBack", Vector3.new(1.28, 0.84, 0.60), CFrame.new(0, 0.08, 0.42))
-		hair("HairSideL", Vector3.new(0.26, 0.58, 0.94), CFrame.new(-0.60, 0.14, 0.16))
-		hair("HairSideR", Vector3.new(0.26, 0.58, 0.94), CFrame.new(0.60, 0.14, 0.16))
+		-- Swept quiff / fringe: clean crown + bold sculpted quiff strictly above the forehead + back/sides
+		part("Hair", Vector3.new(1.38, 0.34, 1.40), CFrame.new(0, 0.56, 0.02))
+		part("HairFringe", Vector3.new(1.22, 0.26, 0.68), CFrame.new(0.04, 0.74, -0.34) * CFrame.Angles(math.rad(-10), math.rad(-6), math.rad(4)))
+		part("HairBack", Vector3.new(1.38, 0.88, 0.24), CFrame.new(0, 0.08, 0.60))
+		part("HairSideL", Vector3.new(0.18, 0.64, 0.84), CFrame.new(-0.61, 0.18, 0.27))
+		part("HairSideR", Vector3.new(0.18, 0.64, 0.84), CFrame.new(0.61, 0.18, 0.27))
 	elseif style == 3 then
-		-- Shoulder-length bob: crown + long back + side panels falling beside the cheeks (behind the face)
-		hair("Hair", Vector3.new(1.44, 0.76, 1.40), CFrame.new(0, 0.40, 0.08))
-		hair("HairBack", Vector3.new(1.40, 1.55, 0.62), CFrame.new(0, -0.28, 0.44))
-		hair("HairSideL", Vector3.new(0.32, 1.45, 0.98), CFrame.new(-0.62, -0.26, 0.18))
-		hair("HairSideR", Vector3.new(0.32, 1.45, 0.98), CFrame.new(0.62, -0.26, 0.18))
+		-- Shoulder-length bob: solid crown + full back curtain + cheek-framing side locks behind the face
+		part("Hair", Vector3.new(1.40, 0.36, 1.42), CFrame.new(0, 0.57, 0.02))
+		part("HairTop", Vector3.new(1.38, 0.14, 1.38), CFrame.new(0, 0.76, 0.02))
+		part("HairBack", Vector3.new(1.40, 1.48, 0.26), CFrame.new(0, -0.20, 0.60))
+		part("HairSideL", Vector3.new(0.20, 1.38, 0.76), CFrame.new(-0.62, -0.18, 0.32))
+		part("HairSideR", Vector3.new(0.20, 1.38, 0.76), CFrame.new(0.62, -0.18, 0.32))
 	elseif style == 4 then
-		-- Bun (even index) or ponytail (odd index) over a neat pulled-back crown
-		hair("Hair", Vector3.new(1.38, 0.70, 1.36), CFrame.new(0, 0.42, 0.10))
-		hair("HairBack", Vector3.new(1.28, 0.86, 0.60), CFrame.new(0, 0.08, 0.42))
-		hair("HairSideL", Vector3.new(0.24, 0.56, 0.92), CFrame.new(-0.60, 0.14, 0.16))
-		hair("HairSideR", Vector3.new(0.24, 0.56, 0.92), CFrame.new(0.60, 0.14, 0.16))
+		-- Neat pulled-back crown with a bun (even index) or ponytail (odd index) behind the skull
+		part("Hair", Vector3.new(1.38, 0.34, 1.40), CFrame.new(0, 0.56, 0.02))
+		part("HairBack", Vector3.new(1.38, 0.88, 0.24), CFrame.new(0, 0.08, 0.60))
+		part("HairSideL", Vector3.new(0.18, 0.64, 0.84), CFrame.new(-0.61, 0.18, 0.27))
+		part("HairSideR", Vector3.new(0.18, 0.64, 0.84), CFrame.new(0.61, 0.18, 0.27))
 		if index % 2 == 0 then
-			hair("HairBun", Vector3.new(0.62, 0.62, 0.62), CFrame.new(0, 0.46, 0.66))
+			part("HairBun", Vector3.new(0.56, 0.56, 0.52), CFrame.new(0, 0.36, 0.86), hairCol, "Ellipsoid")
 		else
-			hair("HairPonytail", Vector3.new(0.46, 1.25, 0.46), CFrame.new(0, -0.10, 0.74) * CFrame.Angles(math.rad(-14), 0, 0))
+			part("HairPonytail", Vector3.new(0.42, 1.15, 0.42), CFrame.new(0, -0.12, 0.84) * CFrame.Angles(math.rad(-14), 0, 0), hairCol, "Ellipsoid")
 		end
 	elseif style == 5 then
-		-- Curly dome: rounded crown plus soft curls around the sides and back
-		hair("Hair", Vector3.new(1.50, 0.92, 1.48), CFrame.new(0, 0.40, 0.08))
-		hair("HairBack", Vector3.new(1.40, 1.00, 0.70), CFrame.new(0, 0.10, 0.42))
-		hair("HairCurlL", Vector3.new(0.42, 0.46, 0.46), CFrame.new(-0.64, 0.30, -0.05))
-		hair("HairCurlR", Vector3.new(0.42, 0.46, 0.46), CFrame.new(0.64, 0.30, -0.05))
-		hair("HairCurlBack", Vector3.new(0.60, 0.56, 0.46), CFrame.new(0, 0.34, 0.62))
+		-- UK baseball / trades cap: solid crown + raised front visor (Y_min >= 0.36) + seamless tucked back/sides
+		local capCol = CAP_COLOURS[(index % #CAP_COLOURS) + 1]
+		local peakCol = capCol:Lerp(Color3.new(0, 0, 0), 0.18)
+		part("Hair", Vector3.new(1.38, 0.40, 1.40), CFrame.new(0, 0.55, 0.02), capCol, "Block", Enum.Material.Fabric)
+		part("HairTop", Vector3.new(1.36, 0.14, 1.36), CFrame.new(0, 0.78, 0.02), capCol, "Block", Enum.Material.Fabric)
+		part("HairPeak", Vector3.new(1.36, 0.08, 0.54), CFrame.new(0, 0.42, -0.84) * CFrame.Angles(math.rad(4), 0, 0), peakCol, "Block", Enum.Material.Fabric)
+		part("HairBack", Vector3.new(1.38, 0.72, 0.24), CFrame.new(0, 0.02, 0.60))
+		part("HairSideL", Vector3.new(0.18, 0.56, 0.76), CFrame.new(-0.61, 0.10, 0.28))
+		part("HairSideR", Vector3.new(0.18, 0.56, 0.76), CFrame.new(0.61, 0.10, 0.28))
 	else
-		-- Fitted knitted beanie with a folded brim band and hair peeking out underneath
+		-- Fitted knitted beanie: ribbed cuff strictly above eyes (Y >= 0.34) + layered crown + seamless tucked hair
 		local beanieCol = BEANIE_COLOURS[(index % #BEANIE_COLOURS) + 1]
-		hair("Hair", Vector3.new(1.46, 0.92, 1.44), CFrame.new(0, 0.40, 0.06), beanieCol, Enum.Material.Fabric)
-		hair("HairBrim", Vector3.new(1.50, 0.30, 1.48), CFrame.new(0, 0.30, 0.06), beanieCol:Lerp(Color3.new(0, 0, 0), 0.2), Enum.Material.Fabric)
-		hair("HairSideL", Vector3.new(0.22, 0.40, 0.72), CFrame.new(-0.61, 0.06, 0.18))
-		hair("HairSideR", Vector3.new(0.22, 0.40, 0.72), CFrame.new(0.61, 0.06, 0.18))
-		hair("HairBack", Vector3.new(1.10, 0.36, 0.40), CFrame.new(0, 0.04, 0.52))
+		local cuffCol = beanieCol:Lerp(Color3.new(0, 0, 0), 0.22)
+		part("HairBrim", Vector3.new(1.42, 0.22, 1.42), CFrame.new(0, 0.45, 0.02), cuffCol, "Block", Enum.Material.Fabric)
+		part("Hair", Vector3.new(1.38, 0.34, 1.40), CFrame.new(0, 0.68, 0.02), beanieCol, "Block", Enum.Material.Fabric)
+		part("HairTop", Vector3.new(1.12, 0.14, 1.12), CFrame.new(0, 0.88, 0.04), beanieCol, "Block", Enum.Material.Fabric)
+		part("HairBack", Vector3.new(1.38, 0.70, 0.24), CFrame.new(0, 0.02, 0.60))
+		part("HairSideL", Vector3.new(0.18, 0.54, 0.74), CFrame.new(-0.61, 0.10, 0.28))
+		part("HairSideR", Vector3.new(0.18, 0.54, 0.74), CFrame.new(0.61, 0.10, 0.28))
 	end
 end
 
