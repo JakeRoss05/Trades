@@ -184,6 +184,7 @@ minimapFrame.BackgroundTransparency = 0.30
 minimapFrame.BorderSizePixel = 0
 minimapFrame.ClipsDescendants = true
 minimapFrame.Parent = gui
+minimapFrame.Visible = false -- MOD-28: hidden until gameplay starts
 corner(minimapFrame, 18)
 local minimapStroke = stroke(minimapFrame, Color3.fromRGB(255, 255, 255), 1)
 minimapStroke.Transparency = 0.84
@@ -226,6 +227,7 @@ minimapInfo.AnchorPoint = Vector2.new(0, 1)
 minimapInfo.Position = UDim2.new(0, 16, 1, -(MINIMAP_HEIGHT + 22))
 minimapInfo.Size = UDim2.fromOffset(MINIMAP_WIDTH + 120, 18)
 minimapInfo.TextXAlignment = Enum.TextXAlignment.Left
+minimapInfo.Visible = false -- MOD-28: bottom-left GPS / location line hidden until gameplay starts
 
 local modeButton = Instance.new("TextButton")
 modeButton.Name = "CompassMode"
@@ -256,11 +258,19 @@ mapButton.Font = Enum.Font.GothamBold
 mapButton.TextSize = 12
 mapButton.Text = "Map [M]"
 mapButton.Parent = gui
+mapButton.Visible = false -- MOD-28: hidden until gameplay starts
 corner(mapButton, 10)
 thinStrokeSafe(mapButton)
 
+-- MOD-28: gameplay HUD (bottom-left minimap + GPS / location line + "Map [M]") stays hidden until
+-- gameplay has actually started: TradesIntroOpen must be false AND the intro must have been seen.
+-- Treating a missing attribute as "intro" also covers the first frames before IntroController runs.
+local function introScreenActive(): boolean
+	return player:GetAttribute("TradesIntroOpen") ~= false or player:GetAttribute("TradesIntroSeen") ~= true
+end
+
 local function refreshHudVisibility()
-	local hide = player:GetAttribute("TradesIntroOpen") == true or fullMapOpen
+	local hide = introScreenActive() or fullMapOpen
 	-- SETTINGS: Phone > Settings > Minimap ("TradesSetting_Minimap", default true) hides only the
 	-- corner minimap + GPS info line; the [M] full map and the "Map [M]" pill keep working.
 	local minimapOff = player:GetAttribute("TradesSetting_Minimap") == false
@@ -269,6 +279,7 @@ local function refreshHudVisibility()
 	minimapInfo.Visible = (not hide) and (not minimapOff)
 end
 player:GetAttributeChangedSignal("TradesIntroOpen"):Connect(refreshHudVisibility)
+player:GetAttributeChangedSignal("TradesIntroSeen"):Connect(refreshHudVisibility)
 player:GetAttributeChangedSignal("TradesSetting_Minimap"):Connect(refreshHudVisibility)
 refreshHudVisibility()
 
@@ -2185,7 +2196,9 @@ do
 	end
 
 	local function refreshVisibility()
-		local hidden = player:GetAttribute("TradesIntroOpen") == true or player:GetAttribute("MapOpen") == true
+		-- MOD-28: cash pill hidden until gameplay starts (intro seen and closed)
+		local introActive = player:GetAttribute("TradesIntroOpen") ~= false or player:GetAttribute("TradesIntroSeen") ~= true
+		local hidden = introActive or player:GetAttribute("MapOpen") == true
 		cashGui.Enabled = not hidden
 	end
 
@@ -2212,6 +2225,7 @@ do
 	player:GetAttributeChangedSignal("RentPerWeek"):Connect(refreshCash)
 	player:GetAttributeChangedSignal("HomeIsRented"):Connect(refreshCash)
 	player:GetAttributeChangedSignal("TradesIntroOpen"):Connect(refreshVisibility)
+	player:GetAttributeChangedSignal("TradesIntroSeen"):Connect(refreshVisibility) -- MOD-28
 	player:GetAttributeChangedSignal("MapOpen"):Connect(refreshVisibility)
 	refreshVisibility()
 

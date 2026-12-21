@@ -1288,4 +1288,7 @@ for _, p in ipairs(Players:GetPlayers()) do
 	hookPlayer(p)
 end
 
+-- MOD-28 loading-screen milestone: remotes + handlers are set up
+Workspace:SetAttribute("TradesRemotesReady", true)
+
 print("[Trades] TradeBoardService ready (Uncapped XP/Ranks, DataStore, Global Leaderboard, Overhead Tags, Player Recovery).")

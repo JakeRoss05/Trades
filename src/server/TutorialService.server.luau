@@ -408,4 +408,7 @@ TutorialCompleteRequest.OnServerEvent:Connect(function(player: Player, connectio
 	})
 end)
 
+-- MOD-28 loading-screen milestone: tutorial circuit board + remotes are built
+Workspace:SetAttribute("TradesTutorialReady", true)
+
 print("[Trades] TutorialService ready (first-login Circuit Board tutorial).")

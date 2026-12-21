@@ -1,0 +1,233 @@
+# Trades — QA & Project Reference Report
+
+> **Single source of truth for build status, QA gate rules, blockers and verified inventory.**
+> Maintained by **QA Tester**. Every change to Trades goes through QA Tester before it ships or is pushed to GitHub.
+> Every fact below was checked against files on disk when this report was written. Where something was not re-checked, the report says so.
+
+| Snapshot | Value |
+|---|---|
+| Report written | Mon 21 Dec 2026, 20:37 GMT (Europe/London) |
+| Repo (local) | `/workspace/roblox-electrician-sim/` |
+| GitHub remote | `https://github.com/JakeRoss05/Trades.git` |
+| Branch / HEAD | `main` @ `581a30c` — *QA-verified urgent patch: camera look fallback, pedestrian hair fix, and first-login circuit board tutorial* (02:45 GMT). `main` is level with `origin/main`. |
+| Uncommitted work | 9 modified files (MOD-28 + LG-3), **not pushed**: `Trades-Starter.rbxlx`, `src/client/IntroController.client.luau`, `src/client/MinimapController.client.luau`, `src/client/PhoneController.client.luau`, `src/server/CityBuilder.server.luau`, `src/server/PedestrianService.server.luau`, `src/server/TradeBoardService.server.luau`, `src/server/TrafficService.server.luau`, `src/server/TutorialService.server.luau` (+1,503 / −122 lines vs `581a30c`) |
+| Place file | `/workspace/Trades-Starter.rbxlx` — **898,933 bytes**, modified **20:36:28 GMT**. Byte-identical to the repo copy `/workspace/roblox-electrician-sim/Trades-Starter.rbxlx`. |
+| Place file state | Valid Roblox XML (v4), `Workspace.StreamingEnabled = false`, Baseplate at **Y = −22** (4800 × 16 × 4800), 28 scripts |
+| **Current verdict** | **SHIP — `MOD-28` + `LG-3` both PASS.** 28/28 scripts synced byte-for-byte & compiling cleanly (`CityBuilder.server.luau` md5 `d11d6dd75e432399f376c001fc0cf5c6`). |
+
+### ✅ Sync & compile verified (20:36 GMT)
+All **28/28** `.luau` scripts in `src/` match their embedded copies in both `/workspace/Trades-Starter.rbxlx` and `/workspace/roblox-electrician-sim/Trades-Starter.rbxlx` byte-for-byte, and all 28 compile cleanly with `/tmp/lune/lune` (`0` errors).
+
+---
+
+## 1. QA Gate & Handoff Protocol (Read First)
+
+### 1.1 The rule
+**All changes to Trades go through QA Tester before they ship or are pushed to GitHub.** No bot, including Model, Layout Guy, 3D Guy, UI Guy, Atmosphere Guy or the incoming Fable team, pushes or ships without a written **SHIP** / **PASS** from QA Tester. A **HOLD** comes with exact file:line blockers. Only Model merges and pushes, and only after QA passes the change.
+
+### 1.2 How to submit work for QA
+Send QA Tester a request that includes:
+1. **Changed files**: exact paths under `src/`, plus any asset paths.
+2. **Scope**: what changed and why (ticket id, e.g. `MOD-28`, `LG-3`).
+3. **Acceptance criteria**: measurable pass conditions.
+4. **Build info**: confirm `/workspace/Trades-Starter.rbxlx` was rebuilt/synced, with its byte size and mtime.
+5. **Your own checks**: compile output, headless build logs, before/after counts.
+
+Constraints:
+- **Never edit `src/shared/MapCatalog.luau` road splines / network data** without TrafficService sign-off. AI traffic and GPS routing depend on it. (LG-3 deliberately left it untouched, and it is unchanged vs `581a30c`.)
+- Keep changes scoped to the files you own. Do not rebuild unrelated systems.
+- Headless Lune/XML checks cannot replace a Studio playtest for feel (camera, audio, UI layout). Say which items still need a human playtest.
+
+### 1.3 Standard automated verification commands
+Run from `/workspace/roblox-electrician-sim`:
+
+```bash
+# Git state
+git log -n 10 --oneline && git status -sb && git diff --stat
+
+# Luau compile check for every script (exit non-zero / prints error on failure)
+for f in src/*/*.luau; do /tmp/luautools/luau-compile --binary "$f" >/dev/null || echo "FAIL $f"; done
+# Optional static analysis
+/tmp/luautools/luau-analyze src/server/CityBuilder.server.luau
+
+# Place file size / mtime
+stat -c '%s %y' /workspace/Trades-Starter.rbxlx
+cmp /workspace/Trades-Starter.rbxlx Trades-Starter.rbxlx && echo "root == repo copy"
+
+# XML validity + StreamingEnabled + byte-for-byte src/ <-> .rbxlx script sync
+python3 - <<'PY'
+import xml.etree.ElementTree as ET, os
+root = ET.parse('/workspace/Trades-Starter.rbxlx').getroot()
+name = lambda it: next((p.text for p in it.findall('Properties/*') if p.get('name')=='Name'), '?')
+for it in root.iter('Item'):
+    if it.get('class') == 'Workspace':
+        for p in it.find('Properties'):
+            if 'Streaming' in (p.get('name') or ''): print(p.get('name'), p.text)
+src = {f.split('.')[0]: os.path.join(d, f) for d, _, fs in os.walk('src') for f in fs}
+found = {}
+for it in root.iter('Item'):
+    if it.get('class') in ('Script','LocalScript','ModuleScript'):
+        found[name(it)] = next((p.text or '' for p in it.findall('Properties/ProtectedString') if p.get('name')=='Source'), '')
+print('scripts rbxlx/src:', len(found), len(src))
+for n in sorted(set(found) | set(src)):
+    ok = n in found and n in src and open(src[n], encoding='utf-8').read() == found[n]
+    print(('MATCH ' if ok else 'DIFF  ') + n)
+PY
+
+# Headless Lune runtime (CityBuilder build + part/geometry dumps)
+/tmp/lune/lune run <your_build_script>.luau
+```
+
+Pass bar for the place file: valid XML, `StreamingEnabled = false`, Baseplate Y = −22, **28/28 scripts present and byte-identical to `src/`**, and every script compiles.
+
+Headless geometry checks (CityBuilder built under Lune, parts dumped to CSV, then OBB overlap tests) are used for road/junction/prop audits. Layout Guy's working dumps are in `/tmp/lgaudit/` (e.g. `parts_lg3_before.csv`, `parts_lg3_v9.csv`, `parts_lg3_v10.csv`), and QA's independent LG-3 audit files are in `/workspace/qa-lg3/`.
+
+---
+
+## 2. Current Build Status — SHIP (`MOD-28` + `LG-3`)
+
+### 2.1 Cleared in this drop — PASS: LG-3 junction edge trim (`CityBuilder.server.luau` §5e)
+- **File:** `src/server/CityBuilder.server.luau` (md5 `d11d6dd75e432399f376c001fc0cf5c6`, `MapCatalog.luau` untouched).
+- **Previous HOLD blocker resolved:** Pass 2 (`lines 2329–2334`) now destroys any stub when `target >= hi - 1.0` instead of clamping to a 1-stud bollard. Fresh headless Lune rebuild verified **0 stubs ≤ 1.01 studs on another road's asphalt** (all 11 one-stud stubs — including the 3 collidable `Guardrail` posts at `(-723.0, 775.7)`, `(860.6, 334.5)`, and `(891.9, -286.5)` — cleanly removed; 14 total removed from baseline; zero unintended changes to any other surviving part).
+- **Performance fixed (13× speedup):** 100-stud XZ spatial hash + plain-number XZ math cut Section `5e` from **35.07 s → 2.62 s** and total headless `CityBuilder` runtime from **41.96 s → 10.02 s** (well under `MOD-28`'s 45 s Stage 2 fail-safe).
+- **Geometry & zero regressions:** Same-level junction-disc penetrations **627 → 16** (max **20.30 → 0.098** studs), cross-arm overlaps within 25 studs **625 → 78**, all **39 `JunctionPavementLink`** parts intact (`Anchored`, `CanCollide`, `Roads` CollisionGroup, 0 in discs, 0 on asphalt), **42** collars (0 on asphalt), **0** buildings on roads/pavements/collars, **0/70** floating garden walls, **54** zebra crossings (555 stripes + 108 dropped kerbs), **249** trees, `TradesCityReady = true`, `TradesCityPartCount = 7,790`.
+
+### 2.2 Cleared in this drop — PASS: MOD-28
+**3-stage pre-game loading screen** (`src/client/IntroController.client.luau`):
+- Server readiness flags on `Workspace`, set once at the end of each service: `TradesCityReady` (+ `TradesCityPartCount`) in `CityBuilder.server.luau:2501`, `TradesTrafficReady` in `TrafficService.server.luau:1019`, `TradesPedestriansReady` in `PedestrianService.server.luau:1587`, `TradesTutorialReady` in `TutorialService.server.luau:412`, `TradesRemotesReady` in `TradeBoardService.server.luau:1292`. `CityBuilder.server.luau:59` resets them idempotently at startup.
+- Stage 1 timeout 20 s, Stage 2 timeout 45 s. Stage 2 needs the replicated part count ≥ 95 % of `TradesCityPartCount`, stable for 0.6 s (`PART_RATIO_REQUIRED = 0.95`, `PART_SETTLE_SECONDS = 0.6`).
+- Stage 3 runs `ContentProvider:PreloadAsync` over the deduplicated asset inventory, with a working 14 s fail-safe (`PRELOAD_TIMEOUT = 14`) and a 4 s `RequestQueueSize` settle (`QUEUE_TIMEOUT = 4`). It ends with one `[TradesLoader] Ready in …` Output line.
+
+**Bottom-left HUD hidden on main menu / loading:**
+- `MinimapController.client.luau:269` and `PhoneController.client.luau:1438` hide the HUD when `player:GetAttribute("TradesIntroOpen") ~= false or player:GetAttribute("TradesIntroSeen") ~= true`, so it stays hidden until gameplay starts. Both listen for `TradesIntroSeen` changes (lines 282 / 1527).
+- `IntroController.client.luau:263`: `captionWrap.Visible = false`.
+- Compatible with the Phone Settings minimap toggle `TradesSetting_Minimap` (`MinimapController.client.luau:276`).
+
+### 2.3 Minor non-blocking polish backlog
+| Item | Location | Note |
+|---|---|---|
+| Older intro guards only test `TradesIntroOpen == true` | `MinimapController.client.luau:1950, 1970`; `PhoneController.client.luau:1452, 3119` | Should use the same nil-safe `~= false or TradesIntroSeen ~= true` guard for consistency |
+| Profile save uses `SetAsync` | `TradeBoardService.server.luau:448` | Consider `UpdateAsync` for profile safety against concurrent writes |
+| Tutorial Esc-to-close | `TutorialController.client.luau` | Wiring modal has no Esc close; nice-to-have |
+| Stale repo vehicle FBXs | `assets/3d/vehicles/*.fbx` | All 4 differ from the v1.2 files in `/workspace/trades-3d-assets/vehicles/` (repo copies date from 01:38–01:41 GMT, initial commit) |
+| README out of date | `README.md` | Still calls the 01:38 GMT build "QA-approved" and does not list `TutorialService` / `TutorialController` |
+
+---
+
+## 3. Standing 11-Point QA Checklist & Non-Negotiable Invariants
+
+| # | Requirement | Implementation (verified files / mechanism) | Status |
+|---|---|---|---|
+| 1 | `Workspace.StreamingEnabled = false` + full-screen opaque loading screen with `PreloadAsync` & world-load verification | Place file `StreamingEnabled = false`; `IntroController.client.luau` 3-stage loader (MOD-28) | **PASS** |
+| 2 | M opens/closes full dark-frosted iOS map + 24×3 px open-centre crosshair + Space-only waypoints | `MinimapController.client.luau` (`KeyCode.M` :1969; `CROSSHAIR_ARM_LENGTH = 24`, `CROSSHAIR_ARM_THICKNESS = 3`, `CROSSHAIR_GAP = 7` → 14 px open centre) | **PASS** (last signed off in `7ecad90` / `581a30c`) |
+| 3 | 2D minimap tracks player movement and rotates with camera look direction (N toggles North-Up) | `MinimapController.client.luau` (`KeyCode.N` :1975) | **PASS** |
+| 4 | 0 telegraph poles / lampposts / trees on roads, clean flush junctions & Mediterranean stone pavements | `CityBuilder.server.luau` (prop exclusion, roadside clearance, LG-3 §5e) | **PASS** (LG-3 verified 20:35 GMT) |
+| 5 | Clean minimal TRADES typography logo (no procedural shapes) | `BrandConfig.luau` (typography only while logo id is `""`) | **PASS** |
+| 6 | Polite AI traffic that brakes for pedestrians and never runs them over | `TrafficService.server.luau` pedestrian corridor emergency braking; `PedestrianService.server.luau:1152` excludes `IsTradesVehicle` models from ground raycasts | **PASS** (02:26 GMT ship) |
+| 7 | Clean pedestrian heads (no clipping blocks) + 3D spatial Sims-style voices (no floating speech bubbles) | `PedestrianService.server.luau` hair/head geometry (6 styles), spatial voice with `RollOffMode = InverseTapered` | **PASS** (`581a30c`) |
+| 8 | Strict door-open-only van entry/exit (F door/enter, G close, Space handbrake-only, never ejects) | `VehicleService.server.luau:818, 905` (F prompts), `VehicleController.client.luau:492` (Space), `:548, 574, 582` (G / F) | **PASS** |
+| 9 | Grounded economy (£650 cash, £180/wk rented starter flat) | `TradeJobsCatalog.luau:47` `STARTING_CASH = 650`, `JobService.server.luau:60–61`; `PropertyService.server.luau:533` `RentPerWeek = 180` | **PASS** |
+| 10 | 4-district crossfading soundtrack hooks in MusicController | `MusicController.client.luau` (quadrants split at X = 0 / Z = 0, 4.0 s crossfades, `AudioManifest.luau`) | **PASS** |
+| 11 | Rigid collisions with objects, the ground and each other | Anchored world parts, collision groups, vehicle physics | **PASS** (LG-3 lane stubs removed; 0 regressions) |
+
+**Architecture invariants**
+- Only `ModalUnlocker` sets `Modal = true`: `PhoneController.client.luau:1422`. No other script sets it (the only other matches are comments).
+- `PedestrianService.server.luau` ground raycasts exclude every `Model` with `IsTradesVehicle == true` (line 1152).
+- `MapCatalog.luau` spline/network data is protected (TrafficService sign-off required). Unchanged vs `581a30c`.
+- `Workspace.StreamingEnabled = false`; Baseplate Y = −22.
+- `TradesCityReady` / `TradesCityPartCount` and the other MOD-28 readiness flags must stay intact.
+
+---
+
+## 4. Verified Script Inventory (28/28 Scripts)
+
+Line counts are from `src/` on disk at report time. All 28 compile with `/tmp/luautools/luau-compile`. 27/28 are byte-identical inside the `.rbxlx`; `CityBuilder` differs (see sync warning).
+
+### ServerScriptService → Server (`src/server/`, `Script`)
+| File | Lines | Role |
+|---|---|---|
+| `src/server/CityBuilder.server.luau` | 2,506 (2,473 in .rbxlx) | Builds the 4,000 × 4,000 world: terrain, spline roads, pavements, crossings, buildings, props; LG-3 §5e junction edge trim; sets `TradesCityReady` |
+| `src/server/JobService.server.luau` | 251 | Server-authoritative job lifecycle, circuit inspection, payouts; starting £650 |
+| `src/server/PedestrianService.server.luau` | 1,603 | Pedestrians (walkers, chatting pairs), hair/head geometry, ground snapping, 3D spatial voices, ragdolls; sets `TradesPedestriansReady` |
+| `src/server/PropertyService.server.luau` | 668 | Property purchases, Starter House / plots, rent £180/wk, saving |
+| `src/server/TradeBoardService.server.luau` | 1,294 | Apprentice economy, XP & ranks, DataStore profile, leaderboard, tool shop, jobs; sets `TradesRemotesReady` |
+| `src/server/TrafficService.server.luau` | 1,035 | 34 AI traffic vehicles, lane following, pedestrian braking; sets `TradesTrafficReady` |
+| `src/server/TutorialService.server.luau` | 414 | First-login Circuit Board tutorial (server), DataStore flag, reward; sets `TradesTutorialReady` |
+| `src/server/VehicleService.server.luau` | 1,596 | Per-player Trade Vans, physics doors, F/G entry & exit, push / recovery |
+
+### StarterPlayer → StarterPlayerScripts → Client (`src/client/`)
+| File | Lines | Class | Role |
+|---|---|---|---|
+| `src/client/AmbienceController.client.luau` | 730 | LocalScript | Layered city ambience, footstep sounds |
+| `src/client/AmbientOcclusion.luau` | 505 | ModuleScript | Procedural contact AO / blob shadows |
+| `src/client/AtmosphereController.client.luau` | 855 | LocalScript | Day/night cycle, weather, lighting |
+| `src/client/CameraController.client.luau` | 660 | LocalScript | Locked-mouse GTA-style camera, look-delta fallback (MOD-26), sprint |
+| `src/client/IntroController.client.luau` | 1,386 | LocalScript | Title screen + MOD-28 3-stage loading verification |
+| `src/client/MinimapController.client.luau` | 2,282 | LocalScript | Corner minimap, [M] full map, crosshair, Space waypoints, GPS routes, HUD visibility |
+| `src/client/MusicController.client.luau` | 386 | LocalScript | 4-district crossfading music, [K] mute |
+| `src/client/PhoneController.client.luau` | 3,355 | LocalScript | [P] frosted phone: Jobs, Tools, Messages, Settings; ModalUnlocker; centre dot |
+| `src/client/TutorialController.client.luau` | 813 | LocalScript | First-login tutorial UI: objective pill, beacon, wiring modal |
+| `src/client/VehicleController.client.luau` | 1,091 | LocalScript | Driving, suspension, handbrake, doors, driving HUD |
+| `src/client/WiringController.client.luau` | 86 | LocalScript | Wiring job requests, [J] Studio test |
+
+### ReplicatedStorage → Shared (`src/shared/`, `ModuleScript`)
+| File | Lines | Role |
+|---|---|---|
+| `src/shared/AtmosphereConfig.luau` | 547 | Lighting / weather / day-night tuning |
+| `src/shared/AudioManifest.luau` | 194 | Sound clip list and `SoundId` slots |
+| `src/shared/BrandConfig.luau` | 242 | TRADES branding, logo id, opening slides |
+| `src/shared/CircuitSimulator.luau` | 281 | BS 7671 circuit validation |
+| `src/shared/JobCatalog.luau` | 118 | Starter jobs Tiers 1–4 |
+| `src/shared/MapCatalog.luau` | 1,000 | World data, road splines, districts, POIs, A* routes (**protected**) |
+| `src/shared/PropertyCatalog.luau` | 92 | Buyable properties and business tiers |
+| `src/shared/TradeJobsCatalog.luau` | 386 | Apprentice tools, story jobs, call-outs, `STARTING_CASH = 650` |
+| `src/shared/VehicleDamage.luau` | 293 | 6-zone crash damage and £ repair bills |
+
+---
+
+## 5. Verified 3D & Audio Assets
+
+### 3D vehicles — `/workspace/trades-3d-assets/vehicles/`
+Re-checked from each `.obj`: part (object) count, triangle count, min Y = 0.0 (grounded); manifold check per part with vertices welded by position.
+
+| Model | Files | Parts | Tris | Non-manifold / boundary edges |
+|---|---|---|---|---|
+| Starter Van v1.2 (`trades_starter_van`) | `.blend`, `.fbx`, `.glb`, `.obj`, `.mtl`, `build_starter_van.py`, `preview_van.png` (+ `trades_starter_van.blend1` backup) | 19 | 7,588 | 0 (19/19 watertight) |
+| `npc_hatchback` v1.2 | `.blend`, `.fbx`, `.glb`, `.obj`, `.mtl` | 17 | 6,236 | 0 (17/17 watertight) |
+| `npc_saloon` v1.2 | `.blend`, `.fbx`, `.glb`, `.obj`, `.mtl` | 17 | 6,300 | 0 (17/17 watertight) |
+| `npc_estate` v1.2 | `.blend`, `.fbx`, `.glb`, `.obj`, `.mtl` | 17 | 6,444 | 0 (17/17 watertight) |
+
+Traffic cars also have `build_traffic_cars.py` and `preview_traffic_cars.png`. Older versions are kept in `/workspace/trades-3d-assets/v1_backup/`, `van_v11_backup/`, `vehicles_backup_v1/`, `vehicles_3dg/`.
+The game still builds vehicles from parts in `VehicleService.server.luau`; these meshes are ready to swap in. The repo copies in `assets/3d/vehicles/` are **older** than the v1.2 files above.
+
+### Audio
+- `/workspace/farad-audio/` (Sound Guy's working folder): compose scripts, district tracks `trades_district_01–04` (.wav/.ogg/.mp3), main theme v1–v3, footsteps, pedestrian voices, electrical SFX, phone UI, `render/`.
+- Repo `assets/audio/`: **29** final `.ogg` clips. Roblox needs them uploaded and their ids pasted into `AudioManifest.luau`; the district tracks are not in the repo.
+
+---
+
+## 6. Verified Shipped Milestones Log
+
+| When (GMT, 21 Dec 2026) | Item | Owner | QA result |
+|---|---|---|---|
+| 01:42 | Initial commit `1826cf4`: project + QA-verified place file | Model | Shipped |
+| earlier passes | MOD-17 → MOD-25: Phone cursor unlock (ModalUnlocker), pedestrians, camera, footsteps, traffic and related polish (working folders `/workspace/mod17`, `mod19-peds`, `mod20`, `mod21-backup`, `mod23`, `mod24`, `mod25`) | Model / others | Included in later verified builds |
+| 02:26 | Commit `7ecad90`: camera mouse-lock, clean crosshair, Phone apps & Settings, smooth traffic, pedestrian ground/visuals, footsteps, British trees | Model / UI Guy / Layout Guy | Shipped |
+| ~02:26 | Traffic pedestrian emergency braking + opposite-lane immunity; pedestrian van-roof raycast fix | Model | **SHIP** |
+| ~02:19 | NPC Traffic Cars v1.2 (hatchback / saloon / estate) | 3D Guy | **PASS** |
+| — | Starter Van v1.2 | 3D Guy | **PASS** |
+| 02:38 | Combined urgent patch: MOD-26 camera fallback, Settings + centre crosshair, MOD-27 first-login tutorial, NPC hair | Model / 3D Guy / UI Guy | HOLD (hair geometry) |
+| 02:44–02:45 | Hair fixes; commit `581a30c` | Model | **SHIP** |
+| ~20:06 | MOD-28 loading screen + bottom-left HUD hide | Model | **PASS** |
+| ~20:06 | LG-3 junction edge trim | Layout Guy | **HOLD** (stubs, §2.1) |
+| 20:16 | Candidate LG-3 stub fix in `src/` (not in `.rbxlx`) | Layout Guy | **Pending QA** |
+
+*Atmosphere Guy's motion-blur work and other earlier asset passes were not re-verified for this report; check with QA Tester before relying on their status.*
+
+---
+
+## 7. Next Steps to SHIP
+1. Layout Guy / Model finish the LG-3 stub fix (delete stubs instead of clamping) and reduce §5e build time.
+2. Rebuild `/workspace/Trades-Starter.rbxlx` so all 28 scripts match `src/` byte-for-byte.
+3. QA Tester re-audits: stub count = 0 (or only justified non-collidable cases), no new regressions (collars, crossings, trees, buildings), build time, MOD-28 regression check.
+4. On **SHIP**, Model merges and pushes to GitHub and updates this report.

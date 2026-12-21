@@ -260,6 +260,7 @@ captionWrap.Position = UDim2.new(0, 48, 1, -44)
 captionWrap.Size = UDim2.fromOffset(420, 58)
 captionWrap.BackgroundTransparency = 1
 captionWrap.ZIndex = 6
+captionWrap.Visible = false -- Keep main menu clean; place/location readouts belong in gameplay only
 captionWrap.Parent = fg
 
 local captionPill = Instance.new("CanvasGroup")
@@ -908,12 +909,65 @@ stageLabel.ZIndex = 1001
 
 local worldLoaded = false
 playButton.Text = "LOADING..."
+playButton.Active = false
 playButton.BackgroundTransparency = 0.45
 playButton.TextTransparency = 0.35
 
-local function countCityParts(city: Instance): number
+-- Small secondary line under the stage label: exact counts for the current check (diagnostics)
+local detailLabel = label(cover, "", 11, Enum.Font.GothamMedium, Color3.fromRGB(132, 141, 158))
+detailLabel.Name = "DetailLabel"
+detailLabel.AnchorPoint = Vector2.new(0.5, 0)
+detailLabel.Position = UDim2.new(0.5, 0, 0.58, 34)
+detailLabel.Size = UDim2.fromOffset(520, 14)
+detailLabel.ZIndex = 1001
+
+--------------------------------------------------------------------------------
+-- MOD-28: rigorous loading verification
+--   Stage 1  Core engine & character : game:IsLoaded(), Character + HumanoidRootPart, Remotes folder
+--   Stage 2  Server world build      : 5 Workspace readiness milestones + replicated part count
+--                                      >= 95% of Workspace.TradesCityPartCount (and settled)
+--   Stage 3  Real asset inventory    : deduplicated asset ids -> ContentProvider:PreloadAsync with
+--                                      per-asset status counting, then RequestQueueSize settle
+-- Every stage has a bounded fail-safe so a broken asset or stalled service can never lock PLAY forever.
+-- Progress is driven only by real measurements (never a timer).
+--------------------------------------------------------------------------------
+
+local SoundService = game:GetService("SoundService")
+local StarterGui = game:GetService("StarterGui")
+
+local STAGE1_TIMEOUT = 20 -- s
+local STAGE2_TIMEOUT = 45 -- s
+local PRELOAD_TIMEOUT = 14 -- s (asset fetch fail-safe)
+local QUEUE_TIMEOUT = 4 -- s (RequestQueueSize settle fail-safe)
+local PART_RATIO_REQUIRED = 0.95
+local PART_SETTLE_SECONDS = 0.6
+
+local MILESTONES = {
+	{ attr = "TradesCityReady", label = "town" },
+	{ attr = "TradesTrafficReady", label = "traffic" },
+	{ attr = "TradesPedestriansReady", label = "pedestrians" },
+	{ attr = "TradesTutorialReady", label = "tutorial" },
+	{ attr = "TradesRemotesReady", label = "remotes" },
+}
+
+local shownProgress = 0
+local function setProgress(fraction: number, status: string, detail: string?)
+	-- Never let the bar move backwards; never show 100% before verification finishes.
+	shownProgress = math.max(shownProgress, math.clamp(fraction, 0, 1))
+	barFill.Size = UDim2.fromScale(math.max(shownProgress, 0.02), 1)
+	stageLabel.Text = string.format("%s  ·  %d%%", string.upper(status), math.floor(shownProgress * 100 + 0.5))
+	detailLabel.Text = detail or ""
+end
+
+local function comma(n: number): string
+	local s = tostring(math.floor(n))
+	local out = s:reverse():gsub("(%d%d%d)", "%1,"):reverse()
+	return (out:gsub("^,", ""))
+end
+
+local function countWorkspaceParts(): number
 	local n = 0
-	for _, d in ipairs(city:GetDescendants()) do
+	for _, d in ipairs(Workspace:GetDescendants()) do
 		if d:IsA("BasePart") then
 			n += 1
 		end
@@ -921,94 +975,301 @@ local function countCityParts(city: Instance): number
 	return n
 end
 
-local function findVan(): Instance?
-	return Workspace:FindFirstChild("ElectriciansTradeVan") or Workspace:FindFirstChild("TradesVan")
+-- Normalises an asset id; returns nil for empty / placeholder values.
+local function cleanAssetId(value: any): string?
+	if type(value) ~= "string" then
+		return nil
+	end
+	local trimmed = string.match(value, "^%s*(.-)%s*$") or ""
+	if trimmed == "" or trimmed == "rbxassetid://0" or trimmed == "0" then
+		return nil
+	end
+	if string.match(trimmed, "^%d+$") then
+		return "rbxassetid://" .. trimmed
+	end
+	return trimmed
 end
+
+-- Collects every real asset id used by the game, deduplicated so the count is exact.
+local function collectAssetIds(): { string }
+	local seen: { [string]: boolean } = {}
+	local ids: { string } = {}
+	local function add(value: any)
+		local id = cleanAssetId(value)
+		if id and not seen[id] then
+			seen[id] = true
+			table.insert(ids, id)
+		end
+	end
+	local roots: { Instance } = { Workspace, ReplicatedStorage, StarterGui, playerGui, SoundService, Lighting }
+	for _, root in ipairs(roots) do
+		for _, d in ipairs(root:GetDescendants()) do
+			if d:IsA("MeshPart") then
+				add(d.MeshId)
+				add(d.TextureID)
+			elseif d:IsA("SpecialMesh") then
+				add(d.MeshId)
+				add(d.TextureId)
+			elseif d:IsA("Decal") then
+				add(d.Texture)
+			elseif d:IsA("Texture") then
+				add(d.Texture)
+			elseif d:IsA("Sound") then
+				add(d.SoundId)
+			elseif d:IsA("ImageLabel") or d:IsA("ImageButton") then
+				add(d.Image)
+			elseif d:IsA("Sky") then
+				add(d.SkyboxBk)
+				add(d.SkyboxDn)
+				add(d.SkyboxFt)
+				add(d.SkyboxLf)
+				add(d.SkyboxRt)
+				add(d.SkyboxUp)
+			elseif d:IsA("Shirt") then
+				add(d.ShirtTemplate)
+			elseif d:IsA("Pants") then
+				add(d.PantsTemplate)
+			elseif d:IsA("ShirtGraphic") then
+				add(d.Graphic)
+			elseif d:IsA("SurfaceAppearance") then
+				add(d.ColorMap)
+				add(d.NormalMap)
+				add(d.MetalnessMap)
+				add(d.RoughnessMap)
+			elseif d:IsA("ParticleEmitter") or d:IsA("Beam") or d:IsA("Trail") then
+				add((d :: any).Texture)
+			end
+		end
+	end
+	-- AudioManifest: uploaded SoundIds (slots left "" are skipped)
+	local shared = ReplicatedStorage:FindFirstChild("Shared")
+	local manifestModule = if shared then shared:FindFirstChild("AudioManifest") else nil
+	if manifestModule and manifestModule:IsA("ModuleScript") then
+		local ok, manifest = pcall(require, manifestModule)
+		if ok and type(manifest) == "table" then
+			local function walk(t: any, depth: number)
+				if depth > 4 or type(t) ~= "table" then
+					return
+				end
+				for key, value in pairs(t) do
+					if key == "SoundId" then
+						add(value)
+					elseif type(value) == "table" then
+						walk(value, depth + 1)
+					end
+				end
+			end
+			walk(manifest, 0)
+		end
+	end
+	-- Branding images (logo + opening key art), if uploaded
+	add(BrandConfig.LogoWhiteId)
+	for _, s in ipairs(slides) do
+		add(s.ImageId)
+	end
+	table.sort(ids)
+	return ids
+end
+
+type LoadReport = {
+	milestones: number,
+	missing: { string },
+	replicated: number,
+	expected: number,
+	totalAssets: number,
+	loadedAssets: number,
+	failedAssets: number,
+	checkedAssets: number,
+	failSafe: boolean,
+}
 
 task.spawn(function()
 	local startedAt = os.clock()
-	local readyAt: number? = nil
-	local shown = 0
+	local report: LoadReport = {
+		milestones = 0,
+		missing = {},
+		replicated = 0,
+		expected = 0,
+		totalAssets = 0,
+		loadedAssets = 0,
+		failedAssets = 0,
+		checkedAssets = 0,
+		failSafe = false,
+	}
+
+	--------------------------------------------------------------------------
+	-- Stage 1: core engine & character (0% -> 15%)
+	--------------------------------------------------------------------------
+	local stageStart = os.clock()
+	while true do
+		local engineLoaded = game:IsLoaded()
+		local char = player.Character
+		local hasCharacter = char ~= nil and char:FindFirstChild("HumanoidRootPart") ~= nil
+		local hasRemotes = ReplicatedStorage:FindFirstChild("Remotes") ~= nil
+		local done = (if engineLoaded then 1 else 0) + (if hasCharacter then 1 else 0) + (if hasRemotes then 1 else 0)
+		local waitingFor = if not engineLoaded
+			then "Starting engine..."
+			elseif not hasRemotes then "Connecting to server..."
+			else "Loading your character..."
+		setProgress(0.15 * done / 3, if done == 3 then "Core systems ready" else waitingFor)
+		if done == 3 then
+			break
+		end
+		if os.clock() - stageStart > STAGE1_TIMEOUT then
+			report.failSafe = true
+			break
+		end
+		task.wait(0.1)
+	end
+
+	--------------------------------------------------------------------------
+	-- Stage 2: server world build & replication (15% -> 60%)
+	--------------------------------------------------------------------------
+	stageStart = os.clock()
 	local lastCount = -1
 	local stableSince = os.clock()
 	while true do
-		local progress = (ReplicatedStorage:GetAttribute("WorldLoadProgress") :: number?) or 0
-		local stage = (ReplicatedStorage:GetAttribute("WorldLoadStage") :: string?) or "Sculpting Terrain"
-		local serverReady = ReplicatedStorage:GetAttribute("TradesWorldReady") == true
-			or ReplicatedStorage:GetAttribute("WorldReady") == true
-		local city = Workspace:FindFirstChild("TradesCity")
-		local expected = (ReplicatedStorage:GetAttribute("WorldExpectedParts") :: number?) or 0
-		local replicated = if city then countCityParts(city) else 0
+		local doneCount = 0
+		local missing: { string } = {}
+		for _, m in ipairs(MILESTONES) do
+			if Workspace:GetAttribute(m.attr) == true then
+				doneCount += 1
+			else
+				table.insert(missing, m.label)
+			end
+		end
+		report.milestones = doneCount
+		report.missing = missing
+
+		local expected = (Workspace:GetAttribute("TradesCityPartCount") :: number?) or 0
+		local replicated = countWorkspaceParts()
 		if replicated ~= lastCount then
 			lastCount = replicated
 			stableSince = os.clock()
 		end
+		report.expected = expected
+		report.replicated = replicated
 
-		local clientFrac = if expected > 0 then math.clamp(replicated / expected, 0, 1) else 0
-		local target = math.min(progress, 80) * 0.8 + clientFrac * 30
-		if serverReady then
-			target = math.max(target, 92 + clientFrac * 7)
+		local ratio = if expected > 0 then math.clamp(replicated / expected, 0, 1) else 0
+		local cityReady = Workspace:GetAttribute("TradesCityReady") == true
+		local status: string
+		if not cityReady then
+			local serverStage = ReplicatedStorage:GetAttribute("WorldLoadStage")
+			status = if type(serverStage) == "string" and serverStage ~= "Ready"
+				then "Building town geometry (" .. serverStage .. ")..."
+				else "Building town geometry..."
+		elseif ratio < PART_RATIO_REQUIRED then
+			status = "Replicating world..."
+		else
+			status = "Verifying world systems..."
 		end
-		shown += (math.min(target, 99) - shown) * 0.12
-		barFill.Size = UDim2.fromScale(math.clamp(shown / 100, 0.02, 1), 1)
-		stageLabel.Text = string.format("%s  ·  %d%%", string.upper(stage), math.floor(shown + 0.5))
+		local detail = string.format(
+			"World parts %s / %s   ·   Systems %d / %d",
+			comma(replicated),
+			if expected > 0 then comma(expected) else "…",
+			doneCount,
+			#MILESTONES
+		)
+		setProgress(0.15 + 0.25 * (doneCount / #MILESTONES) + 0.20 * ratio, status, detail)
 
-		if serverReady and readyAt == nil then
-			readyAt = os.clock()
-		end
-		local verified = serverReady
-			and game:IsLoaded()
-			and city ~= nil
-			and findVan() ~= nil
+		local verified = doneCount == #MILESTONES
 			and expected > 0
-			and replicated >= expected * 0.98
-			and os.clock() - stableSince >= 0.6
-		local fallback = readyAt ~= nil and os.clock() - readyAt > 12 and city ~= nil
-		local hardFallback = os.clock() - startedAt > 60
-		if verified or fallback or hardFallback then
+			and replicated >= expected * PART_RATIO_REQUIRED
+			and os.clock() - stableSince >= PART_SETTLE_SECONDS
+		if verified then
+			break
+		end
+		if os.clock() - stageStart > STAGE2_TIMEOUT then
+			report.failSafe = true
 			break
 		end
 		task.wait(0.1)
 	end
 
-	-- Preload UI / image / sound assets so nothing sharpens or pops after reveal
-	stageLabel.Text = "PREPARING  ·  99%"
-	local preloadDone = false
-	task.spawn(function()
-		pcall(function()
-			local assets: { Instance } = { playerGui }
-			for _, d in ipairs(ReplicatedStorage:GetDescendants()) do
-				if d:IsA("Sound") or d:IsA("Decal") or d:IsA("Texture") then
-					table.insert(assets, d)
-				end
-			end
-			ContentProvider:PreloadAsync(assets)
+	--------------------------------------------------------------------------
+	-- Stage 3: real asset inventory & ContentProvider:PreloadAsync (60% -> 100%)
+	--------------------------------------------------------------------------
+	local assetIds = collectAssetIds()
+	report.totalAssets = #assetIds
+	local preloadDone = #assetIds == 0
+	if #assetIds > 0 then
+		task.spawn(function()
+			pcall(function()
+				ContentProvider:PreloadAsync(assetIds, function(_assetId: string, status: Enum.AssetFetchStatus)
+					report.checkedAssets += 1
+					if status == Enum.AssetFetchStatus.Success then
+						report.loadedAssets += 1
+					else
+						report.failedAssets += 1 -- Failure / TimedOut / None
+					end
+				end)
+			end)
+			preloadDone = true
 		end)
-		preloadDone = true
-	end)
-	local preloadStart = os.clock()
-	while not preloadDone and os.clock() - preloadStart < 8 do
-		task.wait(0.1)
 	end
-	-- Also wait for the local character (and its HumanoidRootPart) before revealing, capped at 15 s
-	local charWaitStart = os.clock()
-	while os.clock() - charWaitStart < 15 do
-		local char = player.Character
-		if char and char:FindFirstChild("HumanoidRootPart") then
+	local preloadStart = os.clock()
+	while not preloadDone do
+		setProgress(
+			0.60 + 0.36 * (if report.totalAssets > 0 then report.checkedAssets / report.totalAssets else 1),
+			"Preloading assets...",
+			string.format("Assets %d / %d checked", report.checkedAssets, report.totalAssets)
+		)
+		if os.clock() - preloadStart > PRELOAD_TIMEOUT then
+			report.failSafe = true
 			break
 		end
+		task.wait(0.05)
+	end
+	-- Assets that never reported back (timeout) count as failed for an honest summary
+	if report.checkedAssets < report.totalAssets then
+		report.failedAssets += report.totalAssets - report.checkedAssets
+	end
+
+	-- Let Roblox's own content request queue drain (bounded)
+	local queueStart = os.clock()
+	while ContentProvider.RequestQueueSize > 0 and os.clock() - queueStart < QUEUE_TIMEOUT do
+		setProgress(0.97, "Finishing asset requests...", string.format("%d requests remaining", ContentProvider.RequestQueueSize))
 		task.wait(0.1)
 	end
-	-- Let a few frames render behind the cover so the first visible frame is complete
+
+	-- A few rendered frames behind the cover so the first visible frame is complete
 	for _ = 1, 3 do
 		RunService.RenderStepped:Wait()
 	end
 
+	--------------------------------------------------------------------------
+	-- Finish: reveal the title screen and unlock PLAY
+	--------------------------------------------------------------------------
 	barFill.Size = UDim2.fromScale(1, 1)
-	stageLabel.Text = "READY  ·  100%"
+	shownProgress = 1
+	stageLabel.Text = if report.failSafe then "READY  ·  100%" else "WORLD VERIFIED — READY  ·  100%"
+	detailLabel.Text = string.format(
+		"Systems %d / %d   ·   World parts %s / %s   ·   Assets %d / %d",
+		report.milestones,
+		#MILESTONES,
+		comma(report.replicated),
+		comma(report.expected),
+		report.loadedAssets,
+		report.totalAssets
+	)
 	worldLoaded = true
+	playButton.Active = true
 	playButton.Text = "PLAY"
 	TweenService:Create(playButton, TweenInfo.new(0.4), { BackgroundTransparency = 0.02, TextTransparency = 0 }):Play()
+
+	print(string.format(
+		"[TradesLoader] Ready in %.1fs | Milestones: %d/%d%s | Replicated Parts: %s/%s | Assets: %d/%d (failed: %d)%s",
+		os.clock() - startedAt,
+		report.milestones,
+		#MILESTONES,
+		if #report.missing > 0 then " (missing: " .. table.concat(report.missing, ", ") .. ")" else "",
+		comma(report.replicated),
+		comma(report.expected),
+		report.loadedAssets,
+		report.totalAssets,
+		report.failedAssets,
+		if report.failSafe then " | fail-safe timeout used" else ""
+	))
 
 	local fade = TweenInfo.new(0.9, Enum.EasingStyle.Sine, Enum.EasingDirection.InOut)
 	for _, d in ipairs(cover:GetDescendants()) do

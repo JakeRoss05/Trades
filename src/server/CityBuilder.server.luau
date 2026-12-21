@@ -55,6 +55,15 @@ for _, attr in ipairs({ "CityReady", "VanReady", "TrafficReady", "PedestriansRea
 	end
 end
 ReplicatedStorage:SetAttribute("WorldExpectedParts", 0)
+-- MOD-28: initialise the loading-screen milestones to "not ready" (never overwrite a finished one)
+for _, attr in ipairs({ "TradesCityReady", "TradesTrafficReady", "TradesPedestriansReady", "TradesTutorialReady", "TradesRemotesReady" }) do
+	if Workspace:GetAttribute(attr) == nil then
+		Workspace:SetAttribute(attr, false)
+	end
+end
+if Workspace:GetAttribute("TradesCityPartCount") == nil then
+	Workspace:SetAttribute("TradesCityPartCount", 0)
+end
 setLoad(2, "Sculpting Terrain")
 
 -- Server scripts share one thread until they yield; run the build in its own thread so
@@ -1983,6 +1992,440 @@ do
 	print(string.format("[Trades] Roadside clearance: removed %d guardrails/poles overlapping pavements or kerbs.", removedRoadside))
 end
 
+--------------------------------------------------------------------------------
+-- 5e. Junction edge trim (LG-3): road-edge parts belong to their own road segment and must stop
+-- at the junction boundary. Kerbs, pavements, pavement plinths, edge strips, gravel shoulders,
+-- centre / yellow lines, guardrails and bridge rails used to run past their segment's end node
+-- (or, for centre lines, to within a few studs of it), so they poked deep into the junction disc
+-- and crossed the intersecting arms' asphalt, kerbs and pavements.
+-- Pass 1: shorten each part along its own segment axis so no point of it lies inside the junction
+--   disc. The cut uses the part's innermost lateral edge: t = sqrt(R^2 - latInner^2), so side
+--   pavements / shoulders keep reaching the junction collar ring beside the disc, while centre
+--   lines stop at the disc edge.
+-- Pass 2: at acute-angled junctions two arms stay close beyond the disc, so a side part can still
+--   run into the neighbouring arm. Step the junction-side end outward until the kept part no longer
+--   overlaps any unrelated arm's asphalt, kerb, pavement, shoulder, edge strip or rail.
+-- Non-junction ends keep their original overlap with the next segment.
+--------------------------------------------------------------------------------
+do
+	local EDGE_PARTS: { [string]: boolean } = {
+		KerbL = true, KerbR = true, PavementL = true, PavementR = true,
+		PavementPlinthL = true, PavementPlinthR = true, EdgeStripL = true, EdgeStripR = true,
+		GravelShoulderL = true, GravelShoulderR = true, YellowLine = true, CenterDash = true,
+		Guardrail = true, BridgeRail = true,
+	}
+
+	local function flat(v: Vector3): Vector3
+		local f = Vector3.new(v.X, 0, v.Z)
+		return if f.Magnitude > 1e-4 then f.Unit else Vector3.new(0, 0, -1)
+	end
+
+	-- Junction discs keyed by node id
+	local discRadius: { [string]: number } = {}
+	local junctionIds: { string } = {}
+	for _, p in ipairs(roadsFolder:GetChildren()) do
+		if p:IsA("BasePart") and string.sub(p.Name, 1, 9) == "Junction_" then
+			local id = string.sub(p.Name, 10)
+			discRadius[id] = p.Size.Y * 0.5
+			table.insert(junctionIds, id)
+		end
+	end
+
+	-- Segment decks + road-chain ids. Two arms meeting at a junction get different chains;
+	-- consecutive segments of one road (shared non-junction node) share a chain.
+	local decks: { [string]: BasePart } = {}
+	local chainOf: { [string]: number } = {}
+	local segById: { [string]: any } = {}
+	local chainCount = 0
+	for _, seg in ipairs(MapCatalog.RoadSegments) do
+		local deck = roadsFolder:FindFirstChild(seg.id)
+		if deck and deck:IsA("BasePart") then
+			decks[seg.id] = deck
+			segById[seg.id] = seg
+		end
+	end
+	local function chainFrom(seg: any, nodeId: string, chain: number)
+		-- walk away from nodeId along non-junction nodes
+		local cur, fromNode = seg, nodeId
+		while true do
+			local nextNodeId = if cur.from == fromNode then cur.to else cur.from
+			local node = MapCatalog.RoadNodes[nextNodeId]
+			if not node or node.isJunction then
+				break
+			end
+			local nextSeg = nil
+			for _, s in ipairs(MapCatalog.RoadSegments) do
+				if s ~= cur and (s.from == nextNodeId or s.to == nextNodeId) then
+					nextSeg = s
+					break
+				end
+			end
+			if not nextSeg or chainOf[nextSeg.id] then
+				break
+			end
+			chainOf[nextSeg.id] = chain
+			cur, fromNode = nextSeg, nextNodeId
+		end
+	end
+	for _, nodeId in ipairs(junctionIds) do
+		for _, seg in ipairs(MapCatalog.RoadSegments) do
+			if (seg.from == nodeId or seg.to == nodeId) and decks[seg.id] and not chainOf[seg.id] then
+				chainCount += 1
+				chainOf[seg.id] = chainCount
+				chainFrom(seg, nodeId, chainCount)
+			end
+		end
+	end
+
+	-- Edge parts grouped by owner segment (same orientation, same cross-section centre before trimming)
+	type EdgeRef = { part: BasePart, segId: string }
+	local edges: { EdgeRef } = {}
+	-- Spatial hash of deck centres (100-stud XZ cells): an edge part is centred on its owner deck's
+	-- cross-section, so only decks in the 3x3 neighbouring cells can own it.
+	local CELL = 100
+	local deckGrid: { [string]: { string } } = {}
+	for id, d in pairs(decks) do
+		local k = tostring(math.floor(d.CFrame.Position.X / CELL)) .. ":" .. tostring(math.floor(d.CFrame.Position.Z / CELL))
+		local bucket = deckGrid[k]
+		if not bucket then
+			bucket = {}
+			deckGrid[k] = bucket
+		end
+		table.insert(bucket, id)
+	end
+	local function ownerSeg(p: BasePart): string?
+		local best: string? = nil
+		local bestLat = math.huge
+		local pp = p.CFrame.Position
+		local cx, cz = math.floor(pp.X / CELL), math.floor(pp.Z / CELL)
+		for ix = cx - 1, cx + 1 do
+			for iz = cz - 1, cz + 1 do
+				local bucket = deckGrid[tostring(ix) .. ":" .. tostring(iz)]
+				if bucket then
+					for _, id in ipairs(bucket) do
+						local d = decks[id]
+						if math.abs(d.CFrame.LookVector:Dot(p.CFrame.LookVector)) > 0.999 then
+							local off = pp - d.CFrame.Position
+							if math.abs(off:Dot(d.CFrame.LookVector)) < 0.2 then
+								local lat = math.abs(off:Dot(d.CFrame.RightVector))
+								if lat < bestLat then
+									bestLat, best = lat, id
+								end
+							end
+						end
+					end
+				end
+			end
+		end
+		return best
+	end
+	for _, folder in ipairs({ roadsFolder, propsFolder }) do
+		for _, p in ipairs(folder:GetChildren()) do
+			if p:IsA("BasePart") and EDGE_PARTS[p.Name] then
+				local id = ownerSeg(p)
+				if id then
+					table.insert(edges, { part = p, segId = id })
+				end
+			end
+		end
+	end
+
+	-- Junction-side end of an edge part: which end of its owner segment is a junction, and the
+	-- outward direction (horizontal, from the node along the segment).
+	type TrimState = { ref: EdgeRef, nodeId: string, node: Vector3, out: Vector3, sign: number }
+	local states: { TrimState } = {}
+	for _, ref in ipairs(edges) do
+		local seg = segById[ref.segId]
+		local deck = decks[ref.segId]
+		local look = deck.CFrame.LookVector
+		local nodeHalf = deck.Size.Z * 0.5 - 2.7
+		if discRadius[seg.to] then
+			-- junction at look end: outward = -look
+			table.insert(states, { ref = ref, nodeId = seg.to, node = deck.CFrame.Position + look * nodeHalf, out = flat(-look), sign = -1 })
+		elseif discRadius[seg.from] then
+			table.insert(states, { ref = ref, nodeId = seg.from, node = deck.CFrame.Position - look * nodeHalf, out = flat(look), sign = 1 })
+		end
+	end
+
+	-- Along-axis coordinate of a part's two ends, measured from the node along `out` (studs along the slope).
+	local function endCoords(st: TrimState): (number, number)
+		local p = st.ref.part
+		local axis = flat(p.CFrame.LookVector) -- horizontal look
+		local c = (p.CFrame.Position - st.node):Dot(st.out)
+		local half = p.Size.Z * 0.5 * math.abs(p.CFrame.LookVector:Dot(axis)) -- ~half length (horizontal)
+		return c - half, c + half
+	end
+
+	local trimmed, removed = 0, 0
+	-- Move the junction-side end so that the kept part starts at horizontal distance `t` from the node.
+	local function cutTo(st: TrimState, t: number): boolean
+		local p = st.ref.part
+		local lo, hi = endCoords(st)
+		if lo >= t - 0.01 then
+			return false
+		end
+		local newLen = hi - t
+		if newLen < 0.5 then
+			p:Destroy()
+			removed += 1
+			return true
+		end
+		local slopeScale = 1 / math.max(math.abs(flat(p.CFrame.LookVector):Dot(p.CFrame.LookVector)), 0.5)
+		local shift = ((t + hi) * 0.5) - (lo + hi) * 0.5
+		p.Size = Vector3.new(p.Size.X, p.Size.Y, newLen * slopeScale)
+		p.CFrame = p.CFrame + st.out * (shift * slopeScale)
+		trimmed += 1
+		return true
+	end
+
+	-- Pass 1: disc clearance using the innermost lateral edge of the part.
+	for _, st in ipairs(states) do
+		local p = st.ref.part
+		local deck = decks[st.ref.segId]
+		local R = discRadius[st.nodeId]
+		local lat = math.abs((p.CFrame.Position - deck.CFrame.Position):Dot(deck.CFrame.RightVector))
+		local latInner = math.max(0, lat - p.Size.X * 0.5)
+		local t = if latInner < R then math.sqrt(R * R - latInner * latInner) else 0
+		cutTo(st, t + 0.05)
+	end
+
+	-- Pass 2: acute-junction clearance. At acute-angled junctions two arms stay close beyond the
+	-- disc, so a side part can still run into the neighbouring arm. Only the OTHER ARMS OF THE SAME
+	-- junction (their asphalt decks only) are obstacles, and only within a local
+	-- zone around that junction. The junction-side end steps outward only while the part's own
+	-- junction-side portion overlaps such an arm, so continuations of the same road and distant
+	-- roads never cause trims. A part that would be left as a < 1 stud stub is removed.
+	local function insideXZ(q: BasePart, x: number, z: number, margin: number): boolean
+		local lp = q.CFrame:PointToObjectSpace(Vector3.new(x, q.CFrame.Position.Y, z))
+		return math.abs(lp.X) < q.Size.X * 0.5 - margin and math.abs(lp.Z) < q.Size.Z * 0.5 - margin
+	end
+
+	-- Arms meeting each junction + edge parts per owner segment
+	local armsOf: { [string]: { string } } = {}
+	for _, nodeId in ipairs(junctionIds) do
+		local list: { string } = {}
+		for _, seg in ipairs(MapCatalog.RoadSegments) do
+			if (seg.from == nodeId or seg.to == nodeId) and decks[seg.id] then
+				table.insert(list, seg.id)
+			end
+		end
+		armsOf[nodeId] = list
+	end
+	local edgesOfSeg: { [string]: { BasePart } } = {}
+	for _, ref in ipairs(edges) do
+		local list = edgesOfSeg[ref.segId]
+		if not list then
+			list = {}
+			edgesOfSeg[ref.segId] = list
+		end
+		table.insert(list, ref.part)
+	end
+	local obstaclesOf: { [TrimState]: { BasePart } } = {}
+	for _, st in ipairs(states) do
+		local obs: { BasePart } = {}
+		local isPlinth = st.ref.part.Parent ~= nil and string.find(st.ref.part.Name, "Plinth") ~= nil
+		for _, armId in ipairs(armsOf[st.nodeId] or {}) do
+			if armId ~= st.ref.segId then
+				table.insert(obs, decks[armId])
+				-- Only the neighbouring arm's asphalt deck is an obstacle: neighbouring kerbs / pavements /
+				-- shoulders meeting at a corner is the intended join that links the junction collar.
+			end
+		end
+		obstaclesOf[st] = obs
+	end
+
+	-- Single-pass scan: find the farthest (outward) conflicting sample of the part inside the junction
+	-- zone, then cut the junction-side end straight to that coordinate + clearance.
+	local ZONE_EXTRA = 40
+	local CLEARANCE = 0.2
+	local function farthestConflict(st: TrimState): number?
+		local p = st.ref.part
+		local zone = discRadius[st.nodeId] + ZONE_EXTRA
+		local cf, size = p.CFrame, p.Size
+		-- obstacles whose XZ bounding circle reaches the junction zone
+		local obs: { BasePart } = {}
+		for _, q in ipairs(obstaclesOf[st]) do
+			if q.Parent then
+				local dx, dz = q.CFrame.Position.X - st.node.X, q.CFrame.Position.Z - st.node.Z
+				local qr = math.sqrt(q.Size.X * q.Size.X + q.Size.Z * q.Size.Z) * 0.5
+				if math.sqrt(dx * dx + dz * dz) - qr <= zone then
+					table.insert(obs, q)
+				end
+			end
+		end
+		if #obs == 0 then
+			return nil
+		end
+		local zoneSq = zone * zone
+		-- obstacle data cached as plain numbers: XZ axes, centre, half-extents (-0.05 margin), bounding circle
+		local oX: { number }, oZ: { number } = {}, {}
+		local oRX: { number }, oRZ: { number }, oLX: { number }, oLZ: { number } = {}, {}, {}, {}
+		local oHX: { number }, oHZ: { number }, obsR2: { number } = {}, {}, {}
+		for k, q in ipairs(obs) do
+			local qp, rv, lv = q.CFrame.Position, q.CFrame.RightVector, q.CFrame.LookVector
+			oX[k], oZ[k] = qp.X, qp.Z
+			oRX[k], oRZ[k] = rv.X, rv.Z
+			oLX[k], oLZ[k] = lv.X, lv.Z
+			oHX[k] = q.Size.X * 0.5 - 0.05
+			oHZ[k] = q.Size.Z * 0.5 - 0.05
+			local qr = math.sqrt(q.Size.X * q.Size.X + q.Size.Z * q.Size.Z) * 0.5
+			obsR2[k] = qr * qr
+		end
+		local nObs = #obs
+		-- part basis in XZ (plain numbers)
+		local pp, pr, pl = cf.Position, cf.RightVector, cf.LookVector
+		local rxX, rxZ = pr.X, pr.Z
+		local lzX, lzZ = pl.X, pl.Z
+		local ox, oz = st.out.X, st.out.Z
+		-- ~0.4-stud grid across the width and along the length (plus both edges/endpoints), as before
+		local nx = math.max(1, math.ceil(size.X / 0.4))
+		local nl = math.max(1, math.ceil(size.Z / 0.4))
+		local worst: number? = nil
+		for j = 0, nl do
+			local lz = -size.Z * 0.5 + size.Z * j / nl
+			local bx, bz = pp.X + lzX * lz, pp.Z + lzZ * lz
+			for i = 0, nx do
+				local lx = -size.X * 0.5 + size.X * i / nx
+				local wx, wz = bx + rxX * lx, bz + rxZ * lx
+				local dx, dz = wx - st.node.X, wz - st.node.Z
+				if dx * dx + dz * dz <= zoneSq then
+					for k = 1, nObs do
+						local qx, qz = wx - oX[k], wz - oZ[k]
+						if qx * qx + qz * qz <= obsR2[k] then
+							local u = qx * oRX[k] + qz * oRZ[k]
+							if u < oHX[k] and u > -oHX[k] then
+								local v = qx * oLX[k] + qz * oLZ[k]
+								if v < oHZ[k] and v > -oHZ[k] then
+									local t = dx * ox + dz * oz
+									if worst == nil or t > worst then
+										worst = t
+									end
+									break
+								end
+							end
+						end
+					end
+				end
+			end
+		end
+		return worst
+	end
+
+	-- Obstacles are static asphalt decks, so at most TWO passes: the 2nd pass only re-checks the
+	-- parts the 1st pass cut (the cut end can still touch the arm by the clearance amount) and stops
+	-- early if nothing changed. If clearing the other arm would leave less than 1 stud of the part,
+	-- the part is removed instead of leaving a stub on asphalt.
+	local acuteCuts = 0
+	local recut: { [TrimState]: boolean } = {}
+	for pass = 1, 2 do
+		local changed = false
+	for _, st in ipairs(states) do
+		local p = st.ref.part
+		if p.Parent and (pass == 1 or recut[st]) then
+			local worst = farthestConflict(st)
+			if worst ~= nil then
+				local lo, hi = endCoords(st)
+				local target = worst + CLEARANCE
+				if target >= hi - 1.0 then
+					if target > lo + 0.01 then
+						p:Destroy()
+						removed += 1
+						acuteCuts += 1
+					end
+				elseif target > lo + 0.01 and cutTo(st, target) then
+					acuteCuts += 1
+					recut[st] = true
+					changed = true
+				end
+			end
+		end
+	end
+		if not changed then
+			break
+		end
+	end
+	-- Pass 3: keep junction collars connected to the pavements. A pavement spans laterally from
+	-- ~halfWidth to ~halfWidth + 9, so its outer band (beyond the disc radius) lies wholly outside
+	-- the disc and may run on toward the junction to meet the collar ring. Where Pass 1/2 pulled a
+	-- pavement back, re-add that outer band ("JunctionPavementLink") from the trimmed end to the
+	-- pavement's original junction-side end, same height/slope as the pavement, unless it would
+	-- enter another arm of the same junction.
+	local links = 0
+	for _, st in ipairs(states) do
+		local p = st.ref.part
+		if p.Parent and (p.Name == "PavementL" or p.Name == "PavementR") then
+			local deck = decks[st.ref.segId]
+			local R = discRadius[st.nodeId]
+			local latSigned = (p.CFrame.Position - deck.CFrame.Position):Dot(deck.CFrame.RightVector)
+			local side = if latSigned >= 0 then 1 else -1
+			local latOuter = math.abs(latSigned) + p.Size.X * 0.5
+			local bandInner = R + 0.05
+			if latOuter > bandInner + 0.5 then
+				local look = deck.CFrame.LookVector
+				-- original pavement end: 2.1 past the node, on the junction side (-outward)
+				local origEnd = st.node - st.out * (2.1 / math.max(Vector3.new(look.X, 0, look.Z).Magnitude, 0.5))
+				local lo = endCoords(st)
+				local curEnd = st.node + st.out * lo -- trimmed junction-side end (horizontal)
+				local delta = curEnd - origEnd
+				local len = Vector3.new(delta.X, 0, delta.Z).Magnitude / math.max(Vector3.new(look.X, 0, look.Z).Magnitude, 0.5)
+				if len > 0.3 then
+					local bandW = latOuter - bandInner
+					local latShift = side * ((bandInner + latOuter) * 0.5 - math.abs(latSigned))
+					-- centre: midway between original and trimmed end along the pavement axis, shifted outward
+					-- midpoint of the link on the pavement centreline (between trimmed end and original end), shifted outward
+				local endDelta = (origEnd - curEnd):Dot(look)
+				local trimmedEndOnAxis = p.CFrame.Position - look * st.sign * (p.Size.Z * 0.5)
+				local mid = trimmedEndOnAxis + look * (endDelta * 0.5) + deck.CFrame.RightVector * latShift
+					local link = Instance.new("Part")
+					link.Name = "JunctionPavementLink"
+					link.Size = Vector3.new(bandW, p.Size.Y, len)
+					link.CFrame = CFrame.fromMatrix(mid, p.CFrame.RightVector, p.CFrame.UpVector, -p.CFrame.LookVector)
+					link.Color = p.Color
+					link.Material = p.Material
+					link.Anchored = true
+					link.CanCollide = true
+					-- Keep the link off other arms of this junction: if its junction-side end lies on another
+					-- arm, pull that end back toward the trimmed pavement end (never below 0.3 studs long).
+					local function linkBlocked(): boolean
+						for _, armId in ipairs(armsOf[st.nodeId] or {}) do
+							if armId ~= st.ref.segId then
+								local q = decks[armId]
+								for i = 0, 4 do
+									for j = 0, 8 do
+										local w = link.CFrame * Vector3.new((-0.5 + i / 4) * link.Size.X, 0, (-0.5 + j / 8) * link.Size.Z)
+										if insideXZ(q, w.X, w.Z, 0.05) then
+											return true
+										end
+									end
+								end
+							end
+						end
+						return false
+					end
+					-- junction-side direction along the link axis (toward the original end, i.e. the node)
+					local toNode = origEnd - curEnd
+					local jSign = if link.CFrame.LookVector:Dot(Vector3.new(toNode.X, 0, toNode.Z)) >= 0 then -1 else 1
+					-- link local Z: LookVector = -Z, so local +Z is -LookVector
+					local guard = 0
+					while linkBlocked() and link.Size.Z > 0.8 and guard < 60 do
+						link.Size = Vector3.new(link.Size.X, link.Size.Y, link.Size.Z - 0.5)
+						link.CFrame = link.CFrame * CFrame.new(0, 0, -jSign * 0.25)
+						guard += 1
+					end
+					if linkBlocked() or link.Size.Z < 0.3 then
+						link:Destroy()
+					else
+						link.Parent = roadsFolder
+						partCount += 1
+						links += 1
+					end
+					end
+				end
+			end
+		end
+	print(string.format("[Trades] Junction edge trim: %d trims (%d acute-junction clearances), %d edge parts removed, %d collar pavement links added.", trimmed, acuteCuts, removed, links))
+end
+
 -- 5c. Non-junction road joints: no JointPad discs (flat or otherwise) -- adjacent sloped decks keep their
 -- built-in sloped end overlap so joints share the node height with no pad lip.
 
@@ -2079,6 +2522,17 @@ for _, d in ipairs(city:GetDescendants()) do
 end
 ReplicatedStorage:SetAttribute("WorldExpectedParts", builtParts)
 ReplicatedStorage:SetAttribute("CityReady", true)
+
+-- MOD-28 loading-screen milestones (Workspace attributes replicate to every client, including
+-- players who join later, so a late joiner reads the finished state immediately).
+local workspaceParts = 0
+for _, d in ipairs(Workspace:GetDescendants()) do
+	if d:IsA("BasePart") then
+		workspaceParts += 1
+	end
+end
+Workspace:SetAttribute("TradesCityPartCount", workspaceParts) -- set BEFORE the ready flag
+Workspace:SetAttribute("TradesCityReady", true)
 setLoad(80, "Spawning Traffic & Pedestrians")
 refreshWorldReady()
 

@@ -1015,6 +1015,8 @@ RunService.Heartbeat:Connect(function(rawDt: number)
 	end
 end)
 
+-- MOD-28 loading-screen milestone: initial traffic vehicles are spawned
+Workspace:SetAttribute("TradesTrafficReady", true)
 -- World-load gate: publish TrafficReady and recompute WorldReady / TradesWorldReady
 ReplicatedStorage:SetAttribute("TrafficReady", true)
 do

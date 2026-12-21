@@ -1434,7 +1434,8 @@ end)
 -- Open / Close Phone & Mutual Exclusion with [M] Map
 --------------------------------------------------------------------------------
 local function refreshPillVisibility()
-	local introOpen = player:GetAttribute("TradesIntroOpen") == true
+	-- MOD-28: also hidden until the intro has been seen (covers frames before IntroController sets the attribute)
+	local introOpen = player:GetAttribute("TradesIntroOpen") ~= false or player:GetAttribute("TradesIntroSeen") ~= true
 	local mapOpen = player:GetAttribute("MapOpen") == true
 	phonePill.Visible = (not introOpen) and (not mapOpen) and (not phoneOpen) and (not repairModalOpen) -- HUD-FIX
 	if (introOpen or mapOpen) and phoneOpen then
@@ -1523,6 +1524,7 @@ UserInputService.InputBegan:Connect(function(input: InputObject, gameProcessed: 
 end)
 
 player:GetAttributeChangedSignal("TradesIntroOpen"):Connect(refreshPillVisibility)
+player:GetAttributeChangedSignal("TradesIntroSeen"):Connect(refreshPillVisibility) -- MOD-28
 player:GetAttributeChangedSignal("MapOpen"):Connect(refreshPillVisibility)
 player:GetAttributeChangedSignal("RepairModalOpen"):Connect(refreshPillVisibility)
 refreshPillVisibility()
