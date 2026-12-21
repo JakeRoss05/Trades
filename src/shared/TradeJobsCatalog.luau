@@ -1,0 +1,386 @@
+--!strict
+-- TradeJobsCatalog.luau
+-- Apprentice starter tools, Dave's Engineering opening story jobs, repeatable radiant callouts,
+-- and engineering business split-off branches for TRADES.
+
+export type ToolDef = {
+	id: string,
+	name: string,
+	price: number,
+	description: string,
+	icon: string,
+}
+
+export type RepairStep = {
+	title: string,
+	actionLabel: string,
+	detail: string,
+	sfxKey: string, -- key in AudioManifest.Electrical
+}
+
+export type TradeJobDef = {
+	id: string,
+	title: string,
+	customer: string,
+	address: string,
+	district: string,
+	payout: number,
+	reputation: number,
+	xpReward: number,
+	requiredTools: { string },
+	customerNote: string,
+	position: Vector3,
+	unlockAfter: string?, -- job id that must be completed first
+	repeatable: boolean,
+	steps: { RepairStep },
+}
+
+export type BranchDef = {
+	id: string,
+	name: string,
+	summary: string,
+	accent: Color3,
+}
+
+local TradeJobsCatalog = {}
+
+TradeJobsCatalog.STARTING_CASH = 650
+TradeJobsCatalog.SPLIT_OFF_TARGET_JOBS = 4
+
+TradeJobsCatalog.DAVE_INTRO_MESSAGE = {
+	id = "dave_intro",
+	sender = "Dave (Dave's Engineering)",
+	time = "08:02",
+	body = "Morning! Welcome to Dave's Engineering. I've left the company starter van outside your flat and put your first apprentice callouts on TradeBoard. Grab your starter kit on the Tools tab with your £650 grant, knock out Mrs. Patel's tripped breaker down the street, and once you've got enough jobs under your belt you can branch out and start your own firm.",
+}
+
+TradeJobsCatalog.FOLLOWUP_MESSAGES = {
+	patel_breaker = {
+		id = "dave_after_patel",
+		sender = "Dave (Dave's Engineering)",
+		time = "09:15",
+		body = "Tidy job at Mrs. Patel's! She rang the office saying the kettle's back on. I've unlocked the Oak Street Bakery faulty double socket for you (£240) — pick up a Wire Stripper and Digital Multimeter on the Tools tab first.",
+	},
+	oak_bakery_socket = {
+		id = "dave_after_bakery",
+		sender = "Dave (Dave's Engineering)",
+		time = "10:40",
+		body = "Cracking work at Oak Street Bakery! You're getting quick on the tools. I've opened up the live TradeBoard callouts across Harbour Office, Westbury Terrace, and Northgate — knock out two more jobs and you'll have the rep to split off and launch your own engineering firm.",
+	},
+	split_off_ready = {
+		id = "dave_split_ready",
+		sender = "Dave (Dave's Engineering)",
+		time = "12:05",
+		body = "You've done your time as an apprentice and earned a proper name round town. Open the Career strip on your phone whenever you're ready to pick your branch and register your own firm!",
+	},
+}
+
+TradeJobsCatalog.Tools = {
+	{
+		id = "voltage_tester",
+		name = "Voltage Tester",
+		price = 120,
+		description = "GS38 two-pole UK 230V voltage & dead-circuit prover.",
+		icon = "⚡",
+	},
+	{
+		id = "insulated_screwdrivers",
+		name = "Insulated Screwdriver Set",
+		price = 95,
+		description = "VDE 1000V rated slotted & PZ2 terminal drivers.",
+		icon = "🪛",
+	},
+	{
+		id = "wire_stripper",
+		name = "Wire Stripper & Crimper",
+		price = 110,
+		description = "Precision twin-and-earth sheath stripper and ferrule crimper.",
+		icon = "✂",
+	},
+	{
+		id = "digital_multimeter",
+		name = "Digital Multimeter",
+		price = 185,
+		description = "True-RMS AC/DC voltage, continuity & ring-final tester.",
+		icon = "📟",
+	},
+} :: { ToolDef }
+
+TradeJobsCatalog.Branches = {
+	{
+		id = "electrical",
+		name = "Electrical Engineering",
+		summary = "Domestic rewires, commercial distribution & 11kV substations.",
+		accent = Color3.fromRGB(245, 184, 46),
+	},
+	{
+		id = "civil",
+		name = "Civil Engineering",
+		summary = "Road infrastructure, bridges, drainage & site earthworks.",
+		accent = Color3.fromRGB(76, 178, 240),
+	},
+	{
+		id = "mechanical_hvac",
+		name = "Mechanical & HVAC",
+		summary = "Heat pumps, commercial plant rooms & industrial ventilation.",
+		accent = Color3.fromRGB(168, 124, 240),
+	},
+	{
+		id = "plumbing_utilities",
+		name = "Plumbing & Utilities",
+		summary = "Mains water, boilers, gas-safe systems & municipal utilities.",
+		accent = Color3.fromRGB(64, 198, 132),
+	},
+} :: { BranchDef }
+
+TradeJobsCatalog.Jobs = {
+	{
+		id = "patel_breaker",
+		title = "Mrs. Patel — Tripped Kitchen Breaker",
+		customer = "Mrs. Patel",
+		address = "14 High Street South",
+		district = "High Street",
+		payout = 140,
+		reputation = 30,
+		xpReward = 65,
+		requiredTools = { "voltage_tester", "insulated_screwdrivers" },
+		customerNote = "Kettle tripped the 32A kitchen MCB and it won't hold. Meter box is right by the front porch.",
+		position = Vector3.new(28, 0, 88),
+		unlockAfter = nil,
+		repeatable = false,
+		steps = {
+			{
+				title = "1. Prove Dead / Test Circuit",
+				actionLabel = "Test with Voltage Tester",
+				detail = "Check incoming 230V mains and verify the tripped 32A kitchen radial.",
+				sfxKey = "MultimeterBeep",
+			},
+			{
+				title = "2. Tighten Loose Neutral Terminal",
+				actionLabel = "Isolate & Tighten Busbar",
+				detail = "Isolate main switch and re-torque the arcing kitchen neutral on the busbar.",
+				sfxKey = "SparkShort",
+			},
+			{
+				title = "3. Reset MCB & Load Test",
+				actionLabel = "Reset 32A Breaker",
+				detail = "Throw the 32A kitchen MCB back ON and verify stable 230V supply.",
+				sfxKey = "BreakerSnap",
+			},
+		},
+	},
+	{
+		id = "oak_bakery_socket",
+		title = "Oak Street Bakery — Faulty Double Socket",
+		customer = "Oak Street Bakery",
+		address = "4 Market Avenue West",
+		district = "High Street",
+		payout = 240,
+		reputation = 45,
+		xpReward = 110,
+		requiredTools = { "wire_stripper", "digital_multimeter" },
+		customerNote = "Counter double socket crackled and lost power to the espresso grinder. External isolation panel by the side alley.",
+		position = Vector3.new(-82, 0, -28),
+		unlockAfter = "patel_breaker",
+		repeatable = false,
+		steps = {
+			{
+				title = "1. Safe Isolation & Continuity Check",
+				actionLabel = "Verify 0V with Multimeter",
+				detail = "Confirm safe isolation at the bakery sub-board and check ring continuity.",
+				sfxKey = "MultimeterBeep",
+			},
+			{
+				title = "2. Strip & Re-terminate Conductors",
+				actionLabel = "Strip & Crimp Ring Final",
+				detail = "Trim scorched copper, strip fresh 2.5mm² twin-and-earth, and dress earth sleeving.",
+				sfxKey = "SparkShort",
+			},
+			{
+				title = "3. Re-energise & Polarity Test",
+				actionLabel = "Energise & Confirm 230V",
+				detail = "Restore the ring final RCBO and confirm clean 230V L-N / L-E readings.",
+				sfxKey = "BreakerSnap",
+			},
+		},
+	},
+	{
+		id = "harbour_strip_light",
+		title = "Harbour Office — Flickering Strip Light",
+		customer = "Harbourmaster's Office",
+		address = "22 Station Way",
+		district = "Downtown",
+		payout = 210,
+		reputation = 35,
+		xpReward = 95,
+		requiredTools = { "voltage_tester", "insulated_screwdrivers" },
+		customerNote = "Dispatch office fluorescent batten keeps strobing and tripping the 6A lighting circuit.",
+		position = Vector3.new(255, 0, 62),
+		unlockAfter = "oak_bakery_socket",
+		repeatable = true,
+		steps = {
+			{
+				title = "1. Check 6A Lighting Radial",
+				actionLabel = "Probe Lighting Feed",
+				detail = "Verify switched live feed at the office distribution board.",
+				sfxKey = "MultimeterBeep",
+			},
+			{
+				title = "2. Bypass Failing Ballast",
+				actionLabel = "Re-wire LED Driver",
+				detail = "Isolate supply and terminate direct mains LED batten connections.",
+				sfxKey = "SparkShort",
+			},
+			{
+				title = "3. Restore Lighting Circuit",
+				actionLabel = "Close 6A Lighting MCB",
+				detail = "Switch the 6A breaker back on and verify flicker-free illumination.",
+				sfxKey = "BreakerSnap",
+			},
+		},
+	},
+	{
+		id = "westbury_earth",
+		title = "Westbury Terrace — Loose Consumer Unit Earth",
+		customer = "Mr. Jenkins",
+		address = "8 Westbury Terrace",
+		district = "Suburbs",
+		payout = 260,
+		reputation = 45,
+		xpReward = 125,
+		requiredTools = { "wire_stripper", "digital_multimeter" },
+		customerNote = "RCD keeps nuisance-tripping whenever the washing machine spins. Earth clamp looks loose by the meter cabinet.",
+		position = Vector3.new(-215, 0, 128.5), -- shifted +3.5 studs outward, clear of the TownhouseFoundation
+		unlockAfter = "oak_bakery_socket",
+		repeatable = true,
+		steps = {
+			{
+				title = "1. Measure Earth Fault Loop",
+				actionLabel = "Run Continuity Test",
+				detail = "Check main earthing terminal impedance with the digital multimeter.",
+				sfxKey = "MultimeterBeep",
+			},
+			{
+				title = "2. Re-crimp 16mm² Earth Lug",
+				actionLabel = "Strip & Crimp Earth",
+				detail = "Clean oxidised copper, crimp a fresh brass lug, and torque onto the MET.",
+				sfxKey = "SparkShort",
+			},
+			{
+				title = "3. Reset RCD & Test Trip",
+				actionLabel = "Reset 30mA RCD",
+				detail = "Re-energise the consumer unit and verify clean RCD test button operation.",
+				sfxKey = "BreakerSnap",
+			},
+		},
+	},
+	{
+		id = "northgate_heater",
+		title = "Northgate Cafe — Tripping Water Heater",
+		customer = "Northgate Corner Cafe",
+		address = "31 High Street North",
+		district = "High Street",
+		payout = 280,
+		reputation = 50,
+		xpReward = 145,
+		requiredTools = { "voltage_tester", "digital_multimeter" },
+		customerNote = "Commercial under-sink water heater trips its 16A spur every morning rush.",
+		position = Vector3.new(38, 0, -185),
+		unlockAfter = "oak_bakery_socket",
+		repeatable = true,
+		steps = {
+			{
+				title = "1. Isolate 16A Fused Spur",
+				actionLabel = "Confirm Dead Supply",
+				detail = "Lock off the 16A radial and prove dead with your voltage tester.",
+				sfxKey = "MultimeterBeep",
+			},
+			{
+				title = "2. Replace Thermostat Feed",
+				actionLabel = "Test Resistance & Re-seat",
+				detail = "Check element resistance (18Ω) and secure the heat-resistant flex.",
+				sfxKey = "SparkShort",
+			},
+			{
+				title = "3. Restore Cafe Hot Water",
+				actionLabel = "Switch On 16A MCB",
+				detail = "Throw the 16A breaker and verify steady current draw.",
+				sfxKey = "BreakerSnap",
+			},
+		},
+	},
+} :: { TradeJobDef }
+
+-- Customer follow-up texts sent to the Phone ~1.2 s after the player applies for a job.
+-- Each text reveals the customer's exact address so the player can then Track it on the [M] map.
+TradeJobsCatalog.CUSTOMER_APPLY_TEXTS = {
+	patel_breaker = "Hi! Thanks for picking up my job — I'm at 14 High Street South, right down from the corner. The kitchen breaker is by the front porch. Let me know when you're here!",
+	oak_bakery_socket = "Hello! Thanks for taking the bakery job — we're at 4 Market Avenue West. The isolation panel is round the side alley. See you soon!",
+	harbour_strip_light = "Hi there, Harbourmaster's Office here. Thanks for picking this up — we're at 22 Station Way, down by the harbour. The dispatch office is on the ground floor.",
+	westbury_earth = "Hi! Thanks for picking up my job — I'm at 8 Westbury Terrace. The meter cabinet with the loose earth clamp is by the side gate. Let me know when you're here!",
+	northgate_heater = "Hi! Thanks for taking this on — Northgate Corner Cafe, 31 High Street North. The water heater is under the back counter. Come by whenever you can!",
+} :: { [string]: string }
+
+function TradeJobsCatalog.GetCustomerApplyText(job: TradeJobDef): string
+	local custom = TradeJobsCatalog.CUSTOMER_APPLY_TEXTS[job.id]
+	if custom then
+		return custom
+	end
+	return string.format("Hi! Thanks for picking up my job — I'm at %s, %s. Let me know when you're here!", job.address, job.district)
+end
+
+function TradeJobsCatalog.GetTool(toolId: string): ToolDef?
+	for _, t in ipairs(TradeJobsCatalog.Tools) do
+		if t.id == toolId then
+			return t
+		end
+	end
+	return nil
+end
+
+function TradeJobsCatalog.GetJob(jobId: string): TradeJobDef?
+	for _, j in ipairs(TradeJobsCatalog.Jobs) do
+		if j.id == jobId then
+			return j
+		end
+	end
+	return nil
+end
+
+function TradeJobsCatalog.GetBranch(branchId: string): BranchDef?
+	for _, b in ipairs(TradeJobsCatalog.Branches) do
+		if b.id == branchId then
+			return b
+		end
+	end
+	return nil
+end
+
+
+-- Escalating uncapped XP curve per level (L1->2: 100, L2->3: 254, L3->4: 440, ...)
+function TradeJobsCatalog.XPForNextLevel(level: number): number
+	local lv = math.max(1, math.floor(level))
+	return math.floor(100 * (lv ^ 1.35))
+end
+
+-- UK trade rank title ladder mapped from uncapped player level
+function TradeJobsCatalog.GetRankForLevel(level: number): string
+	local lv = math.max(1, math.floor(level))
+	if lv <= 3 then
+		return "Apprentice"
+	elseif lv <= 7 then
+		return "Junior Tradesperson"
+	elseif lv <= 12 then
+		return "Qualified Tradesperson"
+	elseif lv <= 19 then
+		return "Senior Engineer"
+	elseif lv <= 29 then
+		return "Master Tradesperson"
+	elseif lv <= 44 then
+		return "Site Director"
+	else
+		return "Principal Contractor"
+	end
+end
+
+return TradeJobsCatalog

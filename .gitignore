@@ -1,0 +1,34 @@
+# ---- Backups & scratch copies ----
+*.before-*.rbxlx
+*.bak
+*.backup
+*.orig
+*~
+*.blend1
+
+# ---- Temporary files & logs ----
+*.tmp
+*.temp
+*.log
+err.txt
+
+# ---- OS / editor clutter ----
+.DS_Store
+Thumbs.db
+desktop.ini
+.vscode/
+.idea/
+
+# ---- Dependencies & caches ----
+node_modules/
+.venv/
+__pycache__/
+*.pyc
+
+# ---- Large raw audio sources (keep only the small final .ogg clips) ----
+*.wav
+
+# ---- Rojo build output (the committed place file is Trades-Starter.rbxlx) ----
+*.rbxl
+*.rbxm
+*.rbxmx
