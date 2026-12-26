@@ -15,8 +15,8 @@ Wiring follows UK BS 7671 colour conventions: **Live = Brown**, **Neutral = Blue
 ### Option A — open the ready-to-play place file (easiest)
 1. Open **Roblox Studio**.
 2. Choose **File → Open from File…** and pick `Trades-Starter.rbxlx` from this repo.
-3. Press **Play** (F5). This file is the QA-approved build (21 Dec 2026, 01:38 GMT) and
-   already contains every script from `src/`.
+3. Press **Play** (F5). This file is the QA-approved build (26 Dec 2026, 29/29 scripts)
+   and already contains every script from `src/`.
 
 ### Option B — edit the code with Rojo
 [Rojo](https://rojo.space) keeps the `.luau` files in `src/` in sync with Roblox Studio, so you
@@ -55,8 +55,8 @@ Trades/
 │   ├── server/              # ServerScriptService/Server — server-side game logic
 │   └── client/              # StarterPlayerScripts/Client — UI, camera, controls, audio
 └── assets/
-    ├── 3d/vehicles/         # Exported 3D vehicle models (FBX) + van preview image
-    └── audio/               # Sound Guy's final small .ogg game clips (upload to Roblox)
+    ├── 3d/vehicles/         # v1.2 exported 3D vehicle models (FBX/GLB/OBJ/Blend) + previews
+    └── audio/               # All 33 final .ogg clips (SFX + 4 district music tracks)
 ```
 
 ### `src/shared/` — shared data & helpers
@@ -66,7 +66,7 @@ Trades/
 | `BrandConfig.luau` | TRADES branding (title screen, map header, van livery). Paste your logo asset ID here. |
 | `AudioManifest.luau` | List of every sound clip and its Roblox `SoundId`. Paste uploaded `rbxassetid://` IDs here. |
 | `AtmosphereConfig.luau` | Lighting, weather and day/night cycle tuning. |
-| `TradeJobsCatalog.luau` | Apprentice tools, Dave's story jobs, repeatable call-outs and business split-off paths. |
+| `TradeJobsCatalog.luau` | Apprentice tools, 2-slot toolbelt rules, 4 discipline taster jobs, Dave's story jobs, repeatable call-outs and business split-off paths. |
 | `JobCatalog.luau` | Starter electrical/engineering jobs across Tiers 1–4. |
 | `PropertyCatalog.luau` | Buyable properties and business tiers. |
 | `CircuitSimulator.luau` | Checks wiring jobs: continuity, short circuits, polarity and overloads (BS 7671). |
@@ -76,28 +76,36 @@ Trades/
 | File | What it does |
 |------|--------------|
 | `CityBuilder.server.luau` | Builds the whole 3D world: terrain, hills, roads, pavements, crossings, buildings, props. |
-| `TradeBoardService.server.luau` | Apprentice economy, XP & Trade Ranks, saving (DataStore), global leaderboard, overhead nameplates, tool shop, playable jobs, [R] unstuck. |
+| `TradeBoardService.server.luau` | Apprentice economy, XP & Trade Ranks, saving (DataStore), global leaderboard, Starter House tool pegboard & 2-slot toolbelt, 4 discipline tasters, tool shop, playable jobs, [R] unstuck. |
 | `JobService.server.luau` | Job lifecycle, circuit inspection and payouts. |
 | `PropertyService.server.luau` | Property purchases, the visitable Starter House and city property plots, saving. |
 | `VehicleService.server.luau` | Per-player Trade Vans, physics doors, [E] Push Van, [R] recovery. |
 | `TrafficService.server.luau` | AI traffic cars on the roads and their reactions/crashes. |
 | `PedestrianService.server.luau` | Pedestrians walking pavements, chatting, and panicking near vans. |
+| `TutorialService.server.luau` | First-login Starter House circuit board tutorial (one-time per account via DataStore, +£75 / +50 XP). |
 
 ### `src/client/` — player-side UI & controls
 | File | What it does |
 |------|--------------|
-| `IntroController.client.luau` | Opening title screen (cinematic camera, Enter City). |
+| `IntroController.client.luau` | Opening title screen + 3-stage asset & world readiness loader (PLAY unlocks once verified). |
 | `CameraController.client.luau` | GTA-style camera, [V] views, [Left Shift] sprint, driving camera. |
 | `VehicleController.client.luau` | Driving: suspension, steering, handbrake, doors, driving HUD. |
 | `MinimapController.client.luau` | Corner minimap, [M] full map and GPS routes. |
-| `PhoneController.client.luau` | [P] frosted-glass phone: Jobs, Tools shop, Messages. |
+| `PhoneController.client.luau` | [P] frosted-glass phone: Jobs, Tools shop, Messages, Recovery, and Settings (crosshair toggle). |
 | `AtmosphereController.client.luau` | Day/night cycle, weather, lighting. |
 | `AmbientOcclusion.luau` | Soft contact shadows at the base of buildings and under props. |
 | `AmbienceController.client.luau` | City ambience and foot-synced footsteps. |
 | `MusicController.client.luau` | District background music, [K] mute. |
 | `WiringController.client.luau` | Wiring job requests and [J] Studio playtest of a Tier 1 job. |
+| `TutorialController.client.luau` | Frosted iOS wiring modal for the first-login Starter House circuit board tutorial. |
+| `PegboardController.client.luau` | Starter House Tool Pegboard UI: swap tools onto the 2-slot toolbelt and run the 4 discipline taster jobs. |
 
 Every script starts with a comment block explaining what it does, so open the file and read the top first.
+
+### Recommended reading order for studying the codebase
+1. **Data first (`src/shared/`)** — start with `TradeJobsCatalog.luau` and `BrandConfig.luau` to see how tools, jobs, and branding are defined as plain Luau tables.
+2. **Server rules (`src/server/`)** — read `TutorialService.server.luau` (short, self-contained RemoteEvent + DataStore example), then `TradeBoardService.server.luau` for economy, saving, and pegboard state.
+3. **Client UI (`src/client/`)** — read `PegboardController.client.luau` or `TutorialController.client.luau` to see how frosted UI panels talk to the server via `ReplicatedStorage/Remotes`.
 
 ---
 
@@ -130,8 +138,9 @@ Studio-only testing shortcuts: **J** runs a Tier 1 wiring job test, **Shift+O** 
 
 Roblox can't play sound files straight from this repo. To hear the custom sounds:
 
-1. `assets/audio/` holds the 27 small final `.ogg` clips (footsteps, electrical SFX, UI clicks,
-   phone notification, job complete, pedestrian voices, indoor room tone).
+1. `assets/audio/` holds all 33 final `.ogg` clips (footsteps, electrical SFX, UI clicks,
+   phone notification, job complete, pedestrian voices, indoor room tone, plus the 4 district
+   music tracks `trades_district_01.ogg`–`trades_district_04.ogg`).
 2. In Roblox Studio open **Asset Manager → Bulk Import** (or upload via the Creator Dashboard)
    and upload each `.ogg` file.
 3. Copy each uploaded asset ID and paste it as `"rbxassetid://<id>"` into the matching
@@ -140,14 +149,13 @@ Roblox can't play sound files straight from this repo. To hear the custom sounds
 4. Until an ID is pasted, that sound simply stays silent — Roblox's default footsteps keep
    playing until the footstep clips are added.
 
-The longer district music tracks (`trades_district_01–04.ogg`, about 2.5 MB each) are not in
-this repo to keep it small; they live with Sound Guy's audio files.
+All 4 district music tracks (`trades_district_01.ogg`–`trades_district_04.ogg`) are included in `assets/audio/` and mapped in `src/shared/AudioManifest.luau`.
 
 ---
 
 ## 3D vehicle models
 
-`assets/3d/vehicles/` contains the exported FBX models ready to import into Studio
+`assets/3d/vehicles/` contains the v1.2 watertight vehicle exports (`.fbx`, `.glb`, `.obj`, `.blend` + previews) ready to import into Studio
 (**Asset Manager → Import** or the 3D Importer):
 - `trades_starter_van.fbx` — the Starter Trade Van, with `preview_van.png` showing how it looks
 - `npc_hatchback.fbx`, `npc_saloon.fbx`, `npc_estate.fbx` — traffic cars
