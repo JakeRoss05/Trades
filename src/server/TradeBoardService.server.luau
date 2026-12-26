@@ -105,6 +105,9 @@ type MessageItem = {
 
 type PlayerProgress = {
 	ownedTools: { [string]: boolean },
+	equippedTools: { string }, -- MOD-29: toolbelt (tools taken off the Starter House pegboard)
+	completedTasters: { [string]: boolean }, -- MOD-29: finished apprentice taster jobs
+	beltInitialized: boolean, -- MOD-29: false until the belt has been filled once
 	completedJobs: { [string]: boolean },
 	jobsCompletedCount: number,
 	activeJobId: string?,
@@ -299,6 +302,9 @@ local function initPlayer(player: Player): PlayerProgress
 	end
 	local st: PlayerProgress = {
 		ownedTools = {},
+		equippedTools = {},
+		completedTasters = {},
+		beltInitialized = false,
 		completedJobs = {},
 		jobsCompletedCount = 0,
 		activeJobId = nil,
@@ -326,9 +332,65 @@ local function initPlayer(player: Player): PlayerProgress
 		lastSaveAt = 0,
 		lastLeaderboardPushAt = 0,
 	}
+	grantPegboardTools(st) -- MOD-29
+	ensureBeltInitialized(st) -- MOD-29
 	playerState[player] = st
 	syncStatsAndAttributes(player, st)
 	return st
+end
+
+
+--------------------------------------------------------------------------------
+-- MOD-29: Toolbelt helpers (Starter House pegboard)
+--------------------------------------------------------------------------------
+-- The 4 free apprentice loan tools (one per discipline) are always owned.
+local function grantPegboardTools(st: PlayerProgress)
+	for _, t in ipairs(TradeJobsCatalog.PegboardTools) do
+		st.ownedTools[t.id] = true
+	end
+end
+
+-- Ordered list of every known tool id (shop tools first, then pegboard loan tools).
+local function allToolIds(): { string }
+	local ids: { string } = {}
+	for _, t in ipairs(TradeJobsCatalog.Tools) do
+		table.insert(ids, t.id)
+	end
+	for _, t in ipairs(TradeJobsCatalog.PegboardTools) do
+		table.insert(ids, t.id)
+	end
+	return ids
+end
+
+-- Drops unknown / unowned / duplicate ids and trims to TOOLBELT_SLOTS.
+local function sanitizeBelt(st: PlayerProgress)
+	local clean: { string } = {}
+	for _, id in ipairs(st.equippedTools) do
+		if type(id) == "string" and st.ownedTools[id] and TradeJobsCatalog.IsKnownTool(id) and not table.find(clean, id) and #clean < TradeJobsCatalog.TOOLBELT_SLOTS then
+			table.insert(clean, id)
+		end
+	end
+	st.equippedTools = clean
+end
+
+-- First time only (new player or save from before MOD-29): put owned tools on the belt,
+-- shop tools first, so existing jobs keep working exactly as before.
+local function ensureBeltInitialized(st: PlayerProgress)
+	if st.beltInitialized then
+		sanitizeBelt(st)
+		return
+	end
+	st.equippedTools = {}
+	for _, id in ipairs(allToolIds()) do
+		if st.ownedTools[id] and #st.equippedTools < TradeJobsCatalog.TOOLBELT_SLOTS then
+			table.insert(st.equippedTools, id)
+		end
+	end
+	st.beltInitialized = true
+end
+
+local function isOnBelt(st: PlayerProgress, toolId: string): boolean
+	return table.find(st.equippedTools, toolId) ~= nil
 end
 
 local function buildSyncPayload(player: Player, extra: { [string]: any }?): { [string]: any }
@@ -344,6 +406,8 @@ local function buildSyncPayload(player: Player, extra: { [string]: any }?): { [s
 		totalXp = st.totalXp,
 		rank = st.rank,
 		ownedTools = st.ownedTools,
+		equippedTools = st.equippedTools, -- MOD-29
+		completedTasters = st.completedTasters, -- MOD-29
 		completedJobs = st.completedJobs,
 		jobsCompletedCount = st.jobsCompletedCount,
 		activeJobId = st.activeJobId,
@@ -439,6 +503,9 @@ local function savePlayerData(player: Player, force: boolean?)
 		totalXp = st.totalXp,
 		level = st.level,
 		ownedTools = st.ownedTools,
+		equippedTools = st.equippedTools, -- MOD-29
+		beltInitialized = st.beltInitialized, -- MOD-29
+		completedTasters = st.completedTasters, -- MOD-29
 		completedJobs = st.completedJobs,
 		jobsCompletedCount = st.jobsCompletedCount,
 		branch = st.selectedBranch,
@@ -483,6 +550,22 @@ local function loadPlayerData(player: Player)
 	st.rank = TradeJobsCatalog.GetRankForLevel(st.level)
 	if type(saved.ownedTools) == "table" then
 		st.ownedTools = saved.ownedTools
+	end
+	-- MOD-29: loan tools + toolbelt + taster progress
+	grantPegboardTools(st)
+	if type(saved.equippedTools) == "table" then
+		st.equippedTools = saved.equippedTools
+	end
+	-- initPlayer already pre-filled the belt with loan tools, so rebuild it from the saved kit
+	-- unless this save was written after MOD-29 (then keep the player's own belt choice).
+	st.beltInitialized = saved.beltInitialized == true
+	ensureBeltInitialized(st)
+	if type(saved.completedTasters) == "table" then
+		for k, v in pairs(saved.completedTasters) do
+			if type(k) == "string" and v == true and TradeJobsCatalog.GetTaster(k) then
+				st.completedTasters[k] = true
+			end
+		end
 	end
 	if type(saved.completedJobs) == "table" then
 		st.completedJobs = saved.completedJobs
@@ -754,15 +837,29 @@ end
 --------------------------------------------------------------------------------
 -- Job Helpers
 --------------------------------------------------------------------------------
-local function hasRequiredTools(st: PlayerProgress, job: TradeJobsCatalog.TradeJobDef): (boolean, { string })
+-- MOD-29: a required tool counts only when it is owned AND on the toolbelt.
+-- Returns ok, missing (not owned), stored (owned but left on the pegboard).
+local function hasRequiredTools(st: PlayerProgress, job: TradeJobsCatalog.TradeJobDef): (boolean, { string }, { string })
 	local missing: { string } = {}
+	local stored: { string } = {}
 	for _, tid in ipairs(job.requiredTools) do
+		local td = TradeJobsCatalog.GetTool(tid)
+		local name = if td then td.name else tid
 		if not st.ownedTools[tid] then
-			local td = TradeJobsCatalog.GetTool(tid)
-			table.insert(missing, if td then td.name else tid)
+			table.insert(missing, name)
+		elseif not isOnBelt(st, tid) then
+			table.insert(stored, name)
 		end
 	end
-	return #missing == 0, missing
+	return #missing == 0 and #stored == 0, missing, stored
+end
+
+-- MOD-29: toast text for a failed tool check.
+local function toolCheckToast(missing: { string }, stored: { string }): string
+	if #missing > 0 then
+		return "Missing tools: " .. table.concat(missing, ", ") .. " — buy on Phone [P] Tools tab."
+	end
+	return "On the pegboard, not your toolbelt: " .. table.concat(stored, ", ") .. " — swap it in at the Starter House pegboard."
 end
 
 local function isJobUnlocked(st: PlayerProgress, job: TradeJobsCatalog.TradeJobDef): boolean
@@ -901,10 +998,10 @@ local function buildJobPanels()
 				return
 			end
 
-			local okTools, missing = hasRequiredTools(st, job)
+			local okTools, missing, stored = hasRequiredTools(st, job)
 			if not okTools then
 				pushState(player, {
-					toast = "Missing tools: " .. table.concat(missing, ", ") .. " — buy on Phone [P] Tools tab.",
+					toast = toolCheckToast(missing, stored),
 					toastTone = "amber",
 				})
 				return
@@ -954,11 +1051,19 @@ BuyToolEvent.OnServerEvent:Connect(function(player: Player, toolId: unknown)
 	cash.Value -= tool.price
 	player:SetAttribute("Cash", cash.Value)
 	st.ownedTools[tool.id] = true
+	-- MOD-29: a newly bought tool goes straight onto the toolbelt if there is a free slot,
+	-- otherwise it is stored on the Starter House pegboard.
+	ensureBeltInitialized(st)
+	local beltNote = " · stored on your pegboard"
+	if #st.equippedTools < TradeJobsCatalog.TOOLBELT_SLOTS then
+		table.insert(st.equippedTools, tool.id)
+		beltNote = " · added to your toolbelt"
+	end
 	st.dirty = true
 	task.spawn(savePlayerData, player, false)
 	pushState(player, {
 		purchasedToolId = tool.id,
-		toast = string.format("Purchased %s (-£%d)", tool.name, tool.price),
+		toast = string.format("Purchased %s (-£%d)", tool.name, tool.price) .. beltNote,
 		toastTone = "green",
 	})
 end)
@@ -1052,8 +1157,9 @@ CompleteJobEvent.OnServerEvent:Connect(function(player: Player, jobId: unknown)
 	if not job.repeatable and st.completedJobs[job.id] then
 		return
 	end
-	local okTools = hasRequiredTools(st, job)
+	local okTools, missingTools, storedTools = hasRequiredTools(st, job)
 	if not okTools then
+		pushState(player, { toast = toolCheckToast(missingTools, storedTools), toastTone = "amber" })
 		return
 	end
 	local char = player.Character
@@ -1290,5 +1396,307 @@ end
 
 -- MOD-28 loading-screen milestone: remotes + handlers are set up
 Workspace:SetAttribute("TradesRemotesReady", true)
+
+-- MOD-29: Starter House Tool Pegboard, Toolbelt & 4-discipline Apprentice Tasters
+--------------------------------------------------------------------------------
+-- The pegboard hangs on the inside of the Starter House back wall (-X), above the
+-- apprentice desk. Press [E] to open the pegboard panel (PegboardController client).
+--   * Every owned tool is stored on the pegboard; the toolbelt carries up to
+--     TradeJobsCatalog.TOOLBELT_SLOTS tools. Jobs only count required tools that are on the belt.
+--   * 4 free apprentice loan tools (one per discipline) hang there from day one.
+--   * 4 one-off apprentice taster jobs (Electrical, Civil, Mechanical & HVAC,
+--     Plumbing & Utilities) are completed at the bench.
+-- Remotes (ReplicatedStorage/Remotes):
+--   PegboardState  (server -> client) { action = "Open" | "Update", equippedTools, completedTasters, ownedTools, toast?, toastTone? }
+--   PegboardAction (client -> server) action: "Equip" | "Unequip" | "CompleteTaster" | "Refresh", id: string?
+local PegboardStateEvent = ensureRemoteEvent(Remotes, "PegboardState")
+local PegboardActionEvent = ensureRemoteEvent(Remotes, "PegboardAction")
+
+local PEG_HOUSE_X, PEG_HOUSE_Z = -46, 54
+local PEG_LOCAL_X = -12.62 -- inside face of the back wall is local x = -12.8
+local PEG_LOCAL_Z = 5.5 -- centred above the apprentice desk (DeskTop local z 1.4 .. 9.6)
+local PEG_CENTRE_ABOVE_FLOOR = 6.6
+local PEG_USE_MAX_DISTANCE = 16
+local pegboardAnchor: BasePart? = nil
+
+local function pegPart(parent: Instance, name: string, size: Vector3, cf: CFrame, col: Color3, mat: Enum.Material, collide: boolean?): Part
+	local p = Instance.new("Part")
+	p.Name = name
+	p.Size = size
+	p.CFrame = cf
+	p.Color = col
+	p.Material = mat
+	p.Anchored = true
+	p.CanCollide = collide == true
+	p.CanTouch = false
+	p.TopSurface = Enum.SurfaceType.Smooth
+	p.BottomSurface = Enum.SurfaceType.Smooth
+	p:SetAttribute("EntityType", "Props")
+	p.Parent = parent
+	return p
+end
+
+local function findStarterFloorTop(): number
+	local house = Workspace:FindFirstChild("StarterHouse", true)
+	local floor = if house then house:FindFirstChild("InteriorFloor") else nil
+	if floor and floor:IsA("BasePart") then
+		return floor.Position.Y + floor.Size.Y * 0.5
+	end
+	local spawn = Workspace:FindFirstChildWhichIsA("SpawnLocation", true)
+	if spawn then
+		return spawn.Position.Y - 0.25
+	end
+	return 0.2
+end
+
+local sendPegboard: (player: Player, action: string, extra: { [string]: any }?) -> ()
+
+local function buildPegboard()
+	if Workspace:FindFirstChild("StarterToolPegboard") then
+		return
+	end
+	local waited = 0
+	while ReplicatedStorage:GetAttribute("CityReady") ~= true and waited < 120 do
+		waited += task.wait(0.1)
+	end
+	local floorTop = findStarterFloorTop()
+	-- Board faces +X (into the room). lookAt: LookVector (-Z) points to +X world, so the
+	-- room-facing face is the Front face; local +X of baseCF runs along world -Z.
+	local pos = Vector3.new(PEG_HOUSE_X + PEG_LOCAL_X, floorTop + PEG_CENTRE_ABOVE_FLOOR, PEG_HOUSE_Z + PEG_LOCAL_Z)
+	local baseCF = CFrame.lookAt(pos, pos + Vector3.new(1, 0, 0))
+
+	local model = Instance.new("Model")
+	model.Name = "StarterToolPegboard"
+
+	local BOARD_W, BOARD_H = 7.6, 4.4
+	local board = pegPart(model, "Pegboard", Vector3.new(BOARD_W, BOARD_H, 0.22), baseCF, Color3.fromRGB(176, 142, 98), Enum.Material.Wood, true)
+	-- Slim dark frame
+	local frameCol = Color3.fromRGB(52, 56, 64)
+	pegPart(model, "FrameTop", Vector3.new(BOARD_W + 0.3, 0.18, 0.3), baseCF * CFrame.new(0, BOARD_H * 0.5 + 0.06, -0.02), frameCol, Enum.Material.Metal)
+	pegPart(model, "FrameBottom", Vector3.new(BOARD_W + 0.3, 0.18, 0.3), baseCF * CFrame.new(0, -BOARD_H * 0.5 - 0.06, -0.02), frameCol, Enum.Material.Metal)
+	pegPart(model, "FrameLeft", Vector3.new(0.18, BOARD_H + 0.3, 0.3), baseCF * CFrame.new(-BOARD_W * 0.5 - 0.06, 0, -0.02), frameCol, Enum.Material.Metal)
+	pegPart(model, "FrameRight", Vector3.new(0.18, BOARD_H + 0.3, 0.3), baseCF * CFrame.new(BOARD_W * 0.5 + 0.06, 0, -0.02), frameCol, Enum.Material.Metal)
+
+	-- Peg hole grid (subtle dark dots on the room-facing face)
+	for row = 0, 4 do
+		for col = 0, 10 do
+			local hx = -3.3 + col * 0.66
+			local hy = -1.25 + row * 0.5
+			if hy < 1.35 then
+				pegPart(model, "PegHole", Vector3.new(0.1, 0.1, 0.03), baseCF * CFrame.new(hx, hy, -0.12), Color3.fromRGB(92, 70, 46), Enum.Material.SmoothPlastic)
+			end
+		end
+	end
+
+	-- Title plate
+	local plate = pegPart(model, "TitlePlate", Vector3.new(4.6, 0.56, 0.04), baseCF * CFrame.new(0, 1.78, -0.13), Color3.fromRGB(28, 34, 46), Enum.Material.SmoothPlastic)
+	local sg = Instance.new("SurfaceGui")
+	sg.Name = "TitleGui"
+	sg.Face = Enum.NormalId.Front
+	sg.SizingMode = Enum.SurfaceGuiSizingMode.PixelsPerStud
+	sg.PixelsPerStud = 50
+	sg.Parent = plate
+	local title = Instance.new("TextLabel")
+	title.Size = UDim2.fromScale(1, 1)
+	title.BackgroundTransparency = 1
+	title.Font = Enum.Font.GothamBold
+	title.TextScaled = true
+	title.TextColor3 = Color3.fromRGB(232, 236, 242)
+	title.Text = "TOOL PEGBOARD · APPRENTICE BENCH"
+	title.Parent = sg
+
+	-- Hanging tool silhouettes, one per discipline (left to right: Electrical, Civil, HVAC, Plumbing)
+	local toolCols = {
+		Color3.fromRGB(245, 184, 46),
+		Color3.fromRGB(76, 178, 240),
+		Color3.fromRGB(168, 124, 240),
+		Color3.fromRGB(64, 198, 132),
+	}
+	for i, col in ipairs(toolCols) do
+		local tx = -2.7 + (i - 1) * 1.8
+		-- hook
+		pegPart(model, "Hook" .. i, Vector3.new(0.08, 0.08, 0.34), baseCF * CFrame.new(tx, 1.05, -0.26), Color3.fromRGB(150, 156, 166), Enum.Material.Metal)
+		-- tool body
+		pegPart(model, "ToolBody" .. i, Vector3.new(0.42, 1.5, 0.16), baseCF * CFrame.new(tx, 0.1, -0.22), Color3.fromRGB(38, 42, 50), Enum.Material.SmoothPlastic)
+		-- discipline colour band
+		pegPart(model, "ToolBand" .. i, Vector3.new(0.44, 0.22, 0.18), baseCF * CFrame.new(tx, 0.55, -0.22), col, Enum.Material.SmoothPlastic)
+		-- handle tip
+		pegPart(model, "ToolTip" .. i, Vector3.new(0.16, 0.6, 0.12), baseCF * CFrame.new(tx, -0.9, -0.22), Color3.fromRGB(170, 176, 186), Enum.Material.Metal)
+	end
+
+	-- Small shelf under the board (workshop bench rail)
+	pegPart(model, "BenchShelf", Vector3.new(BOARD_W, 0.16, 0.9), baseCF * CFrame.new(0, -BOARD_H * 0.5 - 0.3, -0.45), Color3.fromRGB(118, 84, 54), Enum.Material.Wood, true)
+
+	local prompt = Instance.new("ProximityPrompt")
+	prompt.Name = "PegboardPrompt"
+	prompt.ActionText = "Use Tool Pegboard"
+	prompt.ObjectText = "Starter House Workshop"
+	prompt.KeyboardKeyCode = Enum.KeyCode.E
+	prompt.HoldDuration = 0
+	prompt.MaxActivationDistance = 10
+	prompt.RequiresLineOfSight = false
+	prompt.Parent = board
+
+	model.PrimaryPart = board
+	model.Parent = Workspace
+	pegboardAnchor = board
+
+	prompt.Triggered:Connect(function(player: Player)
+		local st = initPlayer(player)
+		if not st.dataLoaded then
+			return
+		end
+		sendPegboard(player, "Open", nil)
+	end)
+end
+
+-- True when the player stands close enough to the pegboard to use it.
+local function nearPegboard(player: Player): boolean
+	local anchor = pegboardAnchor
+	local char = player.Character
+	local hrp = if char then char:FindFirstChild("HumanoidRootPart") else nil
+	if not anchor or not hrp or not hrp:IsA("BasePart") then
+		return false
+	end
+	return (hrp.Position - anchor.Position).Magnitude <= PEG_USE_MAX_DISTANCE
+end
+
+sendPegboard = function(player: Player, action: string, extra: { [string]: any }?)
+	local st = initPlayer(player)
+	local payload: { [string]: any } = {
+		action = action,
+		equippedTools = st.equippedTools,
+		completedTasters = st.completedTasters,
+		ownedTools = st.ownedTools,
+		beltSlots = TradeJobsCatalog.TOOLBELT_SLOTS,
+	}
+	if extra then
+		for k, v in pairs(extra) do
+			payload[k] = v
+		end
+	end
+	PegboardStateEvent:FireClient(player, payload)
+end
+
+local pegboardLastAction: { [Player]: number } = {}
+
+PegboardActionEvent.OnServerEvent:Connect(function(player: Player, action: unknown, id: unknown)
+	if typeof(action) ~= "string" then
+		return
+	end
+	local now = os.clock()
+	if pegboardLastAction[player] and now - pegboardLastAction[player] < 0.15 then
+		return
+	end
+	pegboardLastAction[player] = now
+	local st = initPlayer(player)
+	if not st.dataLoaded then
+		return
+	end
+
+	if action == "Refresh" then
+		sendPegboard(player, "Update", nil)
+		return
+	end
+	if not nearPegboard(player) then
+		sendPegboard(player, "Update", { toast = "Stand at the Starter House pegboard to do that.", toastTone = "amber" })
+		return
+	end
+
+	if action == "Equip" or action == "Unequip" then
+		if typeof(id) ~= "string" or not TradeJobsCatalog.IsKnownTool(id) then
+			return
+		end
+		local toolName = TradeJobsCatalog.GetAnyToolName(id)
+		local slot = table.find(st.equippedTools, id)
+		if action == "Unequip" then
+			if slot then
+				table.remove(st.equippedTools, slot)
+				st.dirty = true
+				pushState(player, nil)
+				sendPegboard(player, "Update", { toast = toolName .. " stored on the pegboard.", toastTone = "green" })
+			else
+				sendPegboard(player, "Update", nil)
+			end
+			return
+		end
+		-- Equip
+		if not st.ownedTools[id] then
+			sendPegboard(player, "Update", { toast = toolName .. " isn't in your kit yet — buy it on Phone [P] Tools.", toastTone = "amber" })
+			return
+		end
+		if slot then
+			sendPegboard(player, "Update", nil)
+			return
+		end
+		if #st.equippedTools >= TradeJobsCatalog.TOOLBELT_SLOTS then
+			sendPegboard(player, "Update", {
+				toast = string.format("Toolbelt full (%d slots) — store a tool first.", TradeJobsCatalog.TOOLBELT_SLOTS),
+				toastTone = "amber",
+			})
+			return
+		end
+		table.insert(st.equippedTools, id)
+		st.dirty = true
+		pushState(player, nil)
+		sendPegboard(player, "Update", { toast = toolName .. " added to your toolbelt.", toastTone = "green" })
+		return
+	end
+
+	if action == "CompleteTaster" then
+		if typeof(id) ~= "string" then
+			return
+		end
+		local taster = TradeJobsCatalog.GetTaster(id)
+		if not taster then
+			return
+		end
+		if st.completedTasters[taster.id] then
+			sendPegboard(player, "Update", { toast = "Taster already completed.", toastTone = "green" })
+			return
+		end
+		if not table.find(st.equippedTools, taster.toolId) then
+			sendPegboard(player, "Update", {
+				toast = "Put the " .. TradeJobsCatalog.GetAnyToolName(taster.toolId) .. " on your toolbelt first.",
+				toastTone = "amber",
+			})
+			return
+		end
+
+		st.completedTasters[taster.id] = true
+		getCashValue(player).Value += taster.payout
+		st.xp += taster.xpReward
+		st.totalXp += taster.xpReward
+		local leveledUp = false
+		while st.xp >= TradeJobsCatalog.XPForNextLevel(st.level) do
+			st.xp -= TradeJobsCatalog.XPForNextLevel(st.level)
+			st.level += 1
+			leveledUp = true
+		end
+		st.rank = TradeJobsCatalog.GetRankForLevel(st.level)
+		st.dirty = true
+		syncStatsAndAttributes(player, st)
+		task.spawn(savePlayerData, player, false)
+		task.spawn(pushLeaderboardScores, player, st, leveledUp)
+
+		local extra: { [string]: any } = {
+			completedTasterId = taster.id,
+			toast = string.format("Taster Complete! +£%d · +%d XP", taster.payout, taster.xpReward),
+			toastTone = "green",
+		}
+		if leveledUp then
+			extra.lastLevelUp = { level = st.level, rank = st.rank }
+		end
+		pushState(player, extra)
+		sendPegboard(player, "Update", nil)
+		return
+	end
+end)
+
+Players.PlayerRemoving:Connect(function(player: Player)
+	pegboardLastAction[player] = nil
+end)
+
+task.spawn(buildPegboard)
 
 print("[Trades] TradeBoardService ready (Uncapped XP/Ranks, DataStore, Global Leaderboard, Overhead Tags, Player Recovery).")

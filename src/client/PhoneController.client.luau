@@ -1449,7 +1449,7 @@ local function refreshPillVisibility()
 end
 
 local function setPhoneOpen(open: boolean)
-	if player:GetAttribute("TradesIntroOpen") == true then
+	if (player:GetAttribute("TradesIntroOpen") ~= false or player:GetAttribute("TradesIntroSeen") ~= true) then
 		return
 	end
 	if open and player:GetAttribute("MapOpen") == true then
@@ -3116,7 +3116,7 @@ toastHit.MouseButton1Click:Connect(function()
 	if not toastOpensMessages then
 		return
 	end
-	if player:GetAttribute("TradesIntroOpen") == true then
+	if (player:GetAttribute("TradesIntroOpen") ~= false or player:GetAttribute("TradesIntroSeen") ~= true) then
 		return
 	end
 	toastFrame.Visible = false

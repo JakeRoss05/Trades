@@ -11,9 +11,9 @@
 | GitHub remote | `https://github.com/JakeRoss05/Trades.git` |
 | Branch / HEAD | `main` @ `581a30c` — *QA-verified urgent patch: camera look fallback, pedestrian hair fix, and first-login circuit board tutorial* (02:45 GMT). `main` is level with `origin/main`. |
 | Uncommitted work | 9 modified files (MOD-28 + LG-3), **not pushed**: `Trades-Starter.rbxlx`, `src/client/IntroController.client.luau`, `src/client/MinimapController.client.luau`, `src/client/PhoneController.client.luau`, `src/server/CityBuilder.server.luau`, `src/server/PedestrianService.server.luau`, `src/server/TradeBoardService.server.luau`, `src/server/TrafficService.server.luau`, `src/server/TutorialService.server.luau` (+1,503 / −122 lines vs `581a30c`) |
-| Place file | `/workspace/Trades-Starter.rbxlx` — **898,933 bytes**, modified **20:36:28 GMT**. Byte-identical to the repo copy `/workspace/roblox-electrician-sim/Trades-Starter.rbxlx`. |
-| Place file state | Valid Roblox XML (v4), `Workspace.StreamingEnabled = false`, Baseplate at **Y = −22** (4800 × 16 × 4800), 28 scripts |
-| **Current verdict** | **SHIP — `MOD-28` + `LG-3` both PASS.** 28/28 scripts synced byte-for-byte & compiling cleanly (`CityBuilder.server.luau` md5 `d11d6dd75e432399f376c001fc0cf5c6`). |
+| Place file | `/workspace/Trades-Starter.rbxlx` — **938,791 bytes**, modified **19:20:48 GMT** (26 Dec 2026). Byte-identical to the repo copy `/workspace/roblox-electrician-sim/Trades-Starter.rbxlx`. |
+| Place file state | Valid Roblox XML, `Workspace.StreamingEnabled = false`, Baseplate at **Y = −22**, 29 scripts (adds `PegboardController`) |
+| **Current verdict** | **SHIP — `MOD-29` PASS** (pegboard, 2-slot toolbelt, 4 apprentice tasters). Place **938,791 bytes**, 19:20:48 GMT, 29/29 scripts synced & compiling. `CityBuilder.server.luau` md5 `d11d6dd75e432399f376c001fc0cf5c6`. Prior `MOD-28` + `LG-3` remain intact. |
 
 ### ✅ Sync & compile verified (20:36 GMT)
 All **28/28** `.luau` scripts in `src/` match their embedded copies in both `/workspace/Trades-Starter.rbxlx` and `/workspace/roblox-electrician-sim/Trades-Starter.rbxlx` byte-for-byte, and all 28 compile cleanly with `/tmp/lune/lune` (`0` errors).
@@ -84,7 +84,20 @@ Headless geometry checks (CityBuilder built under Lune, parts dumped to CSV, the
 
 ---
 
-## 2. Current Build Status — SHIP (`MOD-28` + `LG-3`)
+## 2. Current Build Status — SHIP (`MOD-29`)
+
+### 2.0 MOD-29 audit — PASS (26 Dec 2026, 19:20 GMT build)
+- Both place files byte-identical, **938,791 bytes**, mtime **19:20:48 GMT**, valid XML, `StreamingEnabled = false`.
+- **29/29** `src/` scripts match the embedded copies byte-for-byte and compile (`luau-compile` and Lune `luau.compile`, 0 errors). New script: `StarterPlayer.StarterPlayerScripts.Client.PegboardController`.
+- `CityBuilder.server.luau` md5 `d11d6dd75e432399f376c001fc0cf5c6`. `MapCatalog.luau` unchanged vs HEAD (`fd5b3d1c51c5f63dc2f252a4584c29e0`).
+- Assets: 22/22 vehicle files in `assets/3d/vehicles/` byte-identical to `/workspace/trades-3d-assets/vehicles/` (4 vehicles x obj/mtl/glb/fbx/blend + 2 previews). **33** `.ogg` in `assets/audio/`, all non-zero and identical to `/workspace/farad-audio/`, including `trades_district_01.ogg`–`04.ogg`.
+- Nil-safe intro guard `TradesIntroOpen ~= false or TradesIntroSeen ~= true` at `MinimapController.client.luau:1950, 1970`, `PhoneController.client.luau:1452, 3119`, and `PegboardController.client.luau:203`.
+- Pegboard geometry (headless CityBuilder dump + source CFrames): floor top **Y 3.122**, back-wall inner face **X −58.800**. Board back face **X −58.730** (0.07 stud gap, not buried), front faces **+X** into the room. Union **Y 7.142–12.072**; desk top **Y 6.322** (0.82 stud clearance); ceiling underside **Y 15.072**. No overlap with desk, doorway, furniture, or `TutorialCircuitBoard` (front wall, centre ≈ (−33.55, 8.42, 60.30)). Prompt `[E] Use Tool Pegboard`, `MaxActivationDistance = 10`, `RequiresLineOfSight = false`; a player in front of the desk is ~6.6 studs away.
+- `TOOLBELT_SLOTS = 2`. All 5 catalog jobs require exactly 2 tools. 4 loan tools, 4 tasters, 3 steps each, +£40 / +25 XP, once only, `jobsCompletedCount` not incremented.
+- Server `PegboardAction`: 0.15 s rate limit, proximity 16 studs, nil HRP returns false, unknown ids rejected, unowned equip rejected, belt cap enforced, taster double-claim blocked, `pushState` after equip/unequip/taster. Saves `equippedTools`, `beltInitialized`, `completedTasters`. Legacy saves (`beltInitialized` ~= true) auto-fill the belt from owned tools, shop tools first.
+- Non-blocking notes: `TradesRemotesReady` is set at `TradeBoardService.server.luau:1398`, before `PegboardState`/`PegboardAction` are created at `:1412`, but nothing yields between them, so clients cannot observe the gap. Taster steps are client-side only; the server pays on `CompleteTaster` if the tool is on the belt and the player is near the board. Phone job cards still label an owned-but-stored tool as "in kit"; the server toast on inspect/complete tells the player to swap at the pegboard. Pegboard has no `Humanoid.Died` hook; `CharacterAdded` closes it on respawn.
+
+### Prior drop — SHIP (`MOD-28` + `LG-3`)
 
 ### 2.1 Cleared in this drop — PASS: LG-3 junction edge trim (`CityBuilder.server.luau` §5e)
 - **File:** `src/server/CityBuilder.server.luau` (md5 `d11d6dd75e432399f376c001fc0cf5c6`, `MapCatalog.luau` untouched).

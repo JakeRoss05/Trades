@@ -383,4 +383,158 @@ function TradeJobsCatalog.GetRankForLevel(level: number): string
 	end
 end
 
+
+--------------------------------------------------------------------------------
+-- MOD-29: Starter House Tool Pegboard / Toolbelt + 4-discipline Apprentice Taster jobs
+--------------------------------------------------------------------------------
+-- The pegboard on the Starter House back wall stores every tool the player owns.
+-- The toolbelt carries up to TOOLBELT_SLOTS tools; a job (or taster) only counts a
+-- required tool when it is ON THE BELT, so the player swaps tools at the pegboard.
+TradeJobsCatalog.TOOLBELT_SLOTS = 2
+
+export type PegboardToolDef = {
+	id: string,
+	name: string,
+	description: string,
+	icon: string,
+	discipline: string, -- branch id from TradeJobsCatalog.Branches
+}
+
+-- Free apprentice loan tools that hang on the pegboard from day one (never sold in the Phone shop).
+TradeJobsCatalog.PegboardTools = {
+	{
+		id = "apprentice_tester",
+		name = "Apprentice Continuity Tester",
+		description = "Dave's loan tester for the Electrical taster: continuity & polarity checks.",
+		icon = "⚡",
+		discipline = "electrical",
+	},
+	{
+		id = "site_level",
+		name = "Site Level & Tape",
+		description = "1.2 m box level and 8 m tape for checking falls, lines and levels.",
+		icon = "📏",
+		discipline = "civil",
+	},
+	{
+		id = "manifold_gauge",
+		name = "Manifold Gauge Set",
+		description = "Two-valve manifold gauges for reading heat-pump and AC refrigerant pressures.",
+		icon = "🎛",
+		discipline = "mechanical_hvac",
+	},
+	{
+		id = "pipe_wrench",
+		name = "Pipe Wrench & PTFE",
+		description = "14\" stillson wrench and PTFE tape for tightening threaded water fittings.",
+		icon = "🔧",
+		discipline = "plumbing_utilities",
+	},
+} :: { PegboardToolDef }
+
+export type TasterJobDef = {
+	id: string,
+	discipline: string, -- branch id from TradeJobsCatalog.Branches
+	title: string,
+	summary: string,
+	toolId: string, -- must be on the toolbelt to finish the taster
+	payout: number,
+	xpReward: number,
+	steps: { string },
+}
+
+-- Short bench exercises at the Starter House pegboard, one per discipline. Completed once each.
+-- They do NOT count toward jobsCompletedCount (the 4-job business split-off stays unchanged).
+TradeJobsCatalog.TasterJobs = {
+	{
+		id = "taster_electrical",
+		discipline = "electrical",
+		title = "Electrical — Ring Final Continuity",
+		summary = "Prove a practice ring final dead and confirm end-to-end continuity.",
+		toolId = "apprentice_tester",
+		payout = 40,
+		xpReward = 25,
+		steps = {
+			"Isolate the practice board and prove dead.",
+			"Check continuity on the ring final (L, N, E).",
+			"Confirm polarity and re-energise.",
+		},
+	},
+	{
+		id = "taster_civil",
+		discipline = "civil",
+		title = "Civil — Drainage Fall Check",
+		summary = "Set out a practice drainage run and check it falls at 1:80.",
+		toolId = "site_level",
+		payout = 40,
+		xpReward = 25,
+		steps = {
+			"Measure the practice run with the tape.",
+			"Set the level and read the fall.",
+			"Confirm the 1:80 gradient and sign off.",
+		},
+	},
+	{
+		id = "taster_mechanical_hvac",
+		discipline = "mechanical_hvac",
+		title = "Mechanical & HVAC — Heat Pump Pressures",
+		summary = "Read the suction and discharge pressures on a bench heat-pump rig.",
+		toolId = "manifold_gauge",
+		payout = 40,
+		xpReward = 25,
+		steps = {
+			"Connect the manifold gauges to the rig.",
+			"Read suction and discharge pressures.",
+			"Compare against the spec sheet and sign off.",
+		},
+	},
+	{
+		id = "taster_plumbing_utilities",
+		discipline = "plumbing_utilities",
+		title = "Plumbing & Utilities — Stopcock Service",
+		summary = "Isolate the bench supply, reseal a threaded fitting and pressure-test it.",
+		toolId = "pipe_wrench",
+		payout = 40,
+		xpReward = 25,
+		steps = {
+			"Close the stopcock and drain down.",
+			"Reseal the threaded fitting with PTFE.",
+			"Open the supply and check for drips.",
+		},
+	},
+} :: { TasterJobDef }
+
+function TradeJobsCatalog.GetPegboardTool(toolId: string): PegboardToolDef?
+	for _, t in ipairs(TradeJobsCatalog.PegboardTools) do
+		if t.id == toolId then
+			return t
+		end
+	end
+	return nil
+end
+
+-- Display name for any tool id (Phone shop tools + pegboard loan tools).
+function TradeJobsCatalog.GetAnyToolName(toolId: string): string
+	local shop = TradeJobsCatalog.GetTool(toolId)
+	if shop then
+		return shop.name
+	end
+	local peg = TradeJobsCatalog.GetPegboardTool(toolId)
+	return if peg then peg.name else toolId
+end
+
+-- True if toolId is a known tool of either kind.
+function TradeJobsCatalog.IsKnownTool(toolId: string): boolean
+	return TradeJobsCatalog.GetTool(toolId) ~= nil or TradeJobsCatalog.GetPegboardTool(toolId) ~= nil
+end
+
+function TradeJobsCatalog.GetTaster(tasterId: string): TasterJobDef?
+	for _, t in ipairs(TradeJobsCatalog.TasterJobs) do
+		if t.id == tasterId then
+			return t
+		end
+	end
+	return nil
+end
+
 return TradeJobsCatalog

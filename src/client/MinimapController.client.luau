@@ -1947,7 +1947,7 @@ closeButton.Activated:Connect(function()
 end)
 
 mapButton.Activated:Connect(function()
-	if player:GetAttribute("TradesIntroOpen") == true then
+	if (player:GetAttribute("TradesIntroOpen") ~= false or player:GetAttribute("TradesIntroSeen") ~= true) then
 		return
 	end
 	setFullMapOpen(not fullMapOpen)
@@ -1967,7 +1967,7 @@ UserInputService.InputBegan:Connect(function(input: InputObject, processed: bool
 		return
 	end
 	if input.KeyCode == Enum.KeyCode.M then
-		if player:GetAttribute("TradesIntroOpen") == true then
+		if (player:GetAttribute("TradesIntroOpen") ~= false or player:GetAttribute("TradesIntroSeen") ~= true) then
 			return -- welcome window is still open
 		end
 		setFullMapOpen(not fullMapOpen)
