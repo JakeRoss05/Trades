@@ -9,7 +9,6 @@
 local Lighting = game:GetService("Lighting")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
-local TweenService = game:GetService("TweenService")
 local UserInputService = game:GetService("UserInputService")
 local Workspace = game:GetService("Workspace")
 
@@ -173,95 +172,30 @@ end
 -- Weather modifiers (multipliers / blends applied on top of the time-of-day baseline)
 --------------------------------------------------------------------------------
 
-type WeatherMod = {
-	BrightnessMul: number,
-	ExposureAdd: number,
-	AmbientMul: number,
-	ShadowSoftnessAdd: number,
-	SpecularMul: number,
-	DiffuseAdd: number,
-	DensityAdd: number,
-	HazeAdd: number,
-	GlareMul: number,
-	AtmoMix: number, -- 0..1 blend of atmosphere colour/decay toward the weather colours
-	AtmoColor: Color3,
-	AtmoDecay: Color3,
-	CloudCover: number,
-	CloudBlend: number, -- 0..1 blend of cloud cover/density toward weather values
-	CloudDensity: number,
-	CloudTintMix: number,
-	CloudTint: Color3,
-	SaturationAdd: number,
-	ContrastAdd: number,
-	SunRaysMul: number,
-	BloomMul: number,
-	DofAdd: number,
-	WindSpeed: number,
-	Rain: number,
-	Mist: number,
-	Wetness: number,
-	AOMul: number,
-}
+-- Weather modifiers live in AtmosphereConfig.WeatherMods so all tuning is in one place.
+type WeatherMod = Config.WeatherMod
 
-local function rgb(r: number, g: number, b: number): Color3
-	return Color3.fromRGB(r, g, b)
-end
+local WEATHER: { [string]: WeatherMod } = Config.WeatherMods
 
-local WEATHER: { [string]: WeatherMod } = {
-	ClearGoldenHour = {
-		BrightnessMul = 1, ExposureAdd = 0, AmbientMul = 1, ShadowSoftnessAdd = 0, SpecularMul = 1, DiffuseAdd = 0,
-		DensityAdd = 0, HazeAdd = 0, GlareMul = 1, AtmoMix = 0, AtmoColor = rgb(206, 213, 224), AtmoDecay = rgb(214, 188, 156),
-		CloudCover = 0.42, CloudBlend = 0, CloudDensity = 0.55, CloudTintMix = 0, CloudTint = rgb(255, 250, 242),
-		SaturationAdd = 0, ContrastAdd = 0, SunRaysMul = 1, BloomMul = 1, DofAdd = 0,
-		WindSpeed = 4, Rain = 0, Mist = 0, Wetness = 0, AOMul = 1,
-	},
-	BreezyOvercast = {
-		BrightnessMul = 0.8, ExposureAdd = 0.03, AmbientMul = 1.1, ShadowSoftnessAdd = 0.22, SpecularMul = 0.75, DiffuseAdd = 0.1,
-		DensityAdd = 0.05, HazeAdd = 0.3, GlareMul = 0.2, AtmoMix = 0.6, AtmoColor = rgb(204, 208, 214), AtmoDecay = rgb(176, 180, 188),
-		CloudCover = 0.78, CloudBlend = 1, CloudDensity = 0.62, CloudTintMix = 0.6, CloudTint = rgb(236, 236, 234),
-		SaturationAdd = -0.05, ContrastAdd = -0.03, SunRaysMul = 0.2, BloomMul = 0.75, DofAdd = 0,
-		WindSpeed = 16, Rain = 0, Mist = 0, Wetness = 0.1, AOMul = 0.7,
-	},
-	CoastalMist = {
-		BrightnessMul = 0.85, ExposureAdd = 0.03, AmbientMul = 1.12, ShadowSoftnessAdd = 0.18, SpecularMul = 0.8, DiffuseAdd = 0.1,
-		DensityAdd = 0.15, HazeAdd = 1.1, GlareMul = 0.6, AtmoMix = 0.7, AtmoColor = rgb(214, 216, 218), AtmoDecay = rgb(196, 194, 190),
-		CloudCover = 0.6, CloudBlend = 0.8, CloudDensity = 0.5, CloudTintMix = 0.5, CloudTint = rgb(244, 242, 238),
-		SaturationAdd = -0.06, ContrastAdd = -0.05, SunRaysMul = 0.6, BloomMul = 1, DofAdd = 0.03,
-		WindSpeed = 5, Rain = 0, Mist = 1, Wetness = 0.15, AOMul = 0.7,
-	},
-	LightDrizzle = {
-		BrightnessMul = 0.76, ExposureAdd = 0.02, AmbientMul = 1.06, ShadowSoftnessAdd = 0.24, SpecularMul = 1.05, DiffuseAdd = 0.08,
-		DensityAdd = 0.09, HazeAdd = 0.5, GlareMul = 0.15, AtmoMix = 0.7, AtmoColor = rgb(196, 202, 210), AtmoDecay = rgb(164, 170, 180),
-		CloudCover = 0.85, CloudBlend = 1, CloudDensity = 0.66, CloudTintMix = 0.7, CloudTint = rgb(222, 222, 222),
-		SaturationAdd = -0.04, ContrastAdd = -0.02, SunRaysMul = 0, BloomMul = 0.85, DofAdd = 0,
-		WindSpeed = 14, Rain = 0.4, Mist = 0.25, Wetness = 0.6, AOMul = 0.65,
-	},
-	HeavyRain = {
-		BrightnessMul = 0.66, ExposureAdd = 0, AmbientMul = 1.0, ShadowSoftnessAdd = 0.32, SpecularMul = 1.15, DiffuseAdd = 0.06,
-		DensityAdd = 0.17, HazeAdd = 1.0, GlareMul = 0, AtmoMix = 0.85, AtmoColor = rgb(176, 182, 190), AtmoDecay = rgb(140, 146, 156),
-		CloudCover = 0.96, CloudBlend = 1, CloudDensity = 0.78, CloudTintMix = 0.85, CloudTint = rgb(188, 190, 194),
-		SaturationAdd = -0.08, ContrastAdd = -0.01, SunRaysMul = 0, BloomMul = 0.9, DofAdd = 0.01,
-		WindSpeed = 28, Rain = 1, Mist = 0.35, Wetness = 1, AOMul = 0.55,
-	},
-}
-
-local MOD_COLORS = { AtmoColor = true, AtmoDecay = true, CloudTint = true }
+local MOD_COLORS = { AtmoColor = true, AtmoDecay = true, CloudTint = true, AmbientTint = true }
 
 local weatherFrom: WeatherMod = WEATHER[Config.DefaultPreset]
 local weatherTo: WeatherMod = weatherFrom
-local weatherBlend = 1 -- 0 = fully weatherFrom, 1 = fully weatherTo
+local weatherProgress = 1 -- LINEAR progress 0..1 of the current weather crossfade
 local weatherBlendStart = 0
 local weatherBlendDuration = 0
 local currentPreset = Config.DefaultPreset
 local blendedMod: { [string]: any } = {}
 
+-- Crossfades weatherFrom -> weatherTo. The linear progress is eased with a cosine
+-- (smoothstep-like) curve so every value starts and ends gently, with no snap.
+-- Rain, mist, wet roads, clouds and wind all read from this one blended table,
+-- so they always move together.
 local function blendWeather(out: { [string]: any })
-	local t = weatherBlend
-	if weatherBlendDuration > 0 and t < 1 then
-		local a = math.clamp((os.clock() - weatherBlendStart) / weatherBlendDuration, 0, 1)
-		t = TweenService:GetValue(a, Enum.EasingStyle.Sine, Enum.EasingDirection.InOut)
-		weatherBlend = t
+	if weatherBlendDuration > 0 and weatherProgress < 1 then
+		weatherProgress = math.clamp((os.clock() - weatherBlendStart) / weatherBlendDuration, 0, 1)
 	end
+	local t = cosineEase(weatherProgress)
 	local fa: any = weatherFrom
 	local fb: any = weatherTo
 	for k, va in pairs(fa) do
@@ -315,9 +249,11 @@ rain.LightEmission = 0.25
 rain.LightInfluence = 0.6
 rain.Size = NumberSequence.new(0.22)
 rain.Squash = NumberSequence.new(6)
+local RAINFX = Config.RainFX
+local rainTransparency = -1 -- last applied streak transparency (avoid rebuilding the sequence)
 rain.Transparency = NumberSequence.new({
-	NumberSequenceKeypoint.new(0, 0.45),
-	NumberSequenceKeypoint.new(0.8, 0.55),
+	NumberSequenceKeypoint.new(0, RAINFX.DrizzleTransparency),
+	NumberSequenceKeypoint.new(0.8, RAINFX.DrizzleTransparency + 0.1),
 	NumberSequenceKeypoint.new(1, 1),
 })
 rain.Lifetime = NumberRange.new(0.55, 0.75)
@@ -344,6 +280,7 @@ local currentMist = 0
 type RoadOriginal = { reflectance: number, color: Color3 }
 local roadOriginals: { [BasePart]: RoadOriginal } = {}
 local lastWetness = -1
+local WET = Config.WetRoads
 
 local function indexRoads()
 	table.clear(roadOriginals)
@@ -359,14 +296,15 @@ local function indexRoads()
 end
 
 local function applyWetness(w: number)
-	if math.abs(w - lastWetness) < 0.015 then
+	-- Always land exactly on fully dry / target so a finished crossfade never leaves a residue
+	if math.abs(w - lastWetness) < WET.UpdateEpsilon and not (w <= 0 and lastWetness ~= 0) then
 		return
 	end
 	lastWetness = w
 	for part, orig in pairs(roadOriginals) do
 		if part.Parent then
-			part.Reflectance = orig.reflectance + (0.22 - orig.reflectance) * w
-			part.Color = orig.color:Lerp(orig.color:Lerp(Color3.new(0, 0, 0), 0.28), w)
+			part.Reflectance = orig.reflectance + (WET.MaxReflectance - orig.reflectance) * w
+			part.Color = orig.color:Lerp(orig.color:Lerp(Color3.new(0, 0, 0), WET.Darken), w)
 		end
 	end
 end
@@ -421,17 +359,37 @@ local function lampFactor(t: number): number
 	return 0
 end
 
-local function updateLamps(focus: Vector3, glow: number)
+-- Pooled lights stick to the lamp they are lighting (no swapping a live light onto another
+-- pole). A lamp that drops out of the nearest-MaxLights set fades out in place, then its
+-- light is freed for a new lamp, which fades in from zero. Distance fade toward the pool
+-- edge means lamps at the boundary are already dark, so nothing pops as you drive past.
+local lampHead: { BasePart? } = {} -- lamp currently owned by each pooled light
+local lampLevel: { number } = {} -- smoothed 0..1 fade level of each pooled light
+local lampNear: { { head: BasePart, d2: number } } = {} -- reused scratch list
+local lampWanted: { [BasePart]: number } = {} -- wanted lamp -> squared distance
+
+local function smoothstepFade(dist: number, edge: number): number
+	local start = edge * LAMP.FadeStart
+	local t = math.clamp((dist - start) / math.max(1e-3, edge - start), 0, 1)
+	return 1 - t * t * (3 - 2 * t)
+end
+
+local function updateLamps(focus: Vector3, glow: number, dt: number)
+	local count = LAMP.MaxLights
 	if glow <= 0.01 then
-		for _, l in ipairs(lampLights) do
+		for i, l in ipairs(lampLights) do
 			if l.Enabled then
 				l.Enabled = false
 				l.Shadows = false
 			end
+			lampHead[i] = nil
+			lampLevel[i] = 0
 		end
 		return
 	end
-	local near: { { head: BasePart, d2: number } } = {}
+
+	-- Gather lamps inside the pool radius
+	table.clear(lampNear)
 	local r2 = LAMP.PoolRadius * LAMP.PoolRadius
 	for _, h in ipairs(lamps) do
 		if h.Parent then
@@ -439,25 +397,110 @@ local function updateLamps(focus: Vector3, glow: number)
 			local dz = h.Position.Z - focus.Z
 			local d2 = dx * dx + dz * dz
 			if d2 < r2 then
-				table.insert(near, { head = h, d2 = d2 })
+				table.insert(lampNear, { head = h, d2 = d2 })
 			end
 		end
 	end
-	table.sort(near, function(x, y)
+	table.sort(lampNear, function(x, y)
 		return x.d2 < y.d2
 	end)
+
+	-- Pool edge: the radius, or (if more lamps are near than pool slots) midway between the
+	-- last included and first excluded lamp, so the outermost lit lamps are faded out.
+	local edge = LAMP.PoolRadius
+	if #lampNear > count then
+		local dIn = math.sqrt(lampNear[count].d2)
+		local dOut = math.sqrt(lampNear[count + 1].d2)
+		edge = math.min(edge, (dIn + dOut) * 0.5)
+	end
+
+	table.clear(lampWanted)
+	local wantCount = math.min(#lampNear, count)
+	for i = 1, wantCount do
+		lampWanted[lampNear[i].head] = lampNear[i].d2
+	end
+
+	local smooth = 1 - math.exp(-LAMP.FadeRate * dt)
+
+	-- Fade owned lights; release lights whose lamp is no longer wanted once faded out
 	for i, l in ipairs(lampLights) do
-		local n = near[i]
-		if n then
-			if l.Parent ~= n.head then
-				l.Parent = n.head
+		local head = lampHead[i]
+		if head then
+			local d2 = lampWanted[head]
+			local target = 0
+			if d2 ~= nil and head.Parent then
+				target = smoothstepFade(math.sqrt(d2), edge)
 			end
+			local level = lampLevel[i] or 0
+			level += (target - level) * smooth
+			if target == 0 and level <= 0.02 then
+				level = 0
+				lampHead[i] = nil
+				l.Enabled = false
+				l.Shadows = false
+			end
+			lampLevel[i] = level
+		end
+	end
+
+	-- Give free lights to wanted lamps that have none yet (they fade in from zero)
+	for i = 1, wantCount do
+		local head = lampNear[i].head
+		local owned = false
+		for sIdx = 1, count do
+			if lampHead[sIdx] == head then
+				owned = true
+				break
+			end
+		end
+		if not owned then
+			for sIdx = 1, count do
+				if lampHead[sIdx] == nil then
+					lampHead[sIdx] = head
+					lampLevel[sIdx] = 0
+					lampLights[sIdx].Parent = head
+					break
+				end
+			end
+		end
+	end
+
+	-- Shadow budget: only the ShadowBudget nearest lit lamps may cast shadows
+	local shadowCut = math.huge
+	if glow > 0.6 and LAMP.ShadowBudget > 0 and #lampNear >= LAMP.ShadowBudget then
+		shadowCut = lampNear[math.min(LAMP.ShadowBudget, #lampNear)].d2
+	elseif glow > 0.6 and LAMP.ShadowBudget > 0 then
+		shadowCut = math.huge
+	end
+
+	local shadowCasters = 0
+	for i, l in ipairs(lampLights) do
+		local head = lampHead[i]
+		local level = lampLevel[i] or 0
+		if head and level > 0.005 then
+			if l.Parent ~= head then
+				l.Parent = head
+			end
+			l.Color = LAMP.Color
+			l.Range = LAMP.Range
+			l.Brightness = LAMP.Brightness * glow * level
 			l.Enabled = true
-			l.Brightness = LAMP.Brightness * glow
-			l.Shadows = i <= LAMP.ShadowBudget and glow > 0.6
-		elseif l.Enabled then
-			l.Enabled = false
-			l.Shadows = false
+			local d2 = lampWanted[head]
+			-- Hard cap: never more than ShadowBudget (<= 2) shadow-casting lamps
+			local wantsShadow = d2 ~= nil and d2 <= shadowCut and glow > 0.6 and level > 0.5
+			if wantsShadow and shadowCasters < LAMP.ShadowBudget then
+				shadowCasters += 1
+				l.Shadows = true
+			else
+				l.Shadows = false
+			end
+		elseif l.Enabled and (not head or level <= 0.005) then
+			if not head then
+				l.Enabled = false
+				l.Shadows = false
+			else
+				l.Brightness = 0
+			end
 		end
 	end
 end
@@ -490,16 +533,24 @@ local function applyCombined()
 	Lighting.Brightness = k.Brightness * m.BrightnessMul
 	Lighting.ExposureCompensation = k.Exposure + m.ExposureAdd
 	local ambMul = m.AmbientMul
-	Lighting.Ambient = Color3.new(
+	local amb = Color3.new(
 		math.min(1, k.Ambient.R * ambMul),
 		math.min(1, k.Ambient.G * ambMul),
 		math.min(1, k.Ambient.B * ambMul)
 	)
-	Lighting.OutdoorAmbient = Color3.new(
+	local outAmb = Color3.new(
 		math.min(1, k.OutdoorAmbient.R * ambMul),
 		math.min(1, k.OutdoorAmbient.G * ambMul),
 		math.min(1, k.OutdoorAmbient.B * ambMul)
 	)
+	-- Overcast / rain: nudge the fill toward cool silver (mix is blended, so it crossfades too)
+	local tintMix = m.AmbientTintMix
+	if tintMix > 0 then
+		amb = amb:Lerp(m.AmbientTint, tintMix)
+		outAmb = outAmb:Lerp(m.AmbientTint, tintMix)
+	end
+	Lighting.Ambient = amb
+	Lighting.OutdoorAmbient = outAmb
 	Lighting.ColorShift_Top = k.ColorShiftTop
 	Lighting.ColorShift_Bottom = k.ColorShiftBottom
 	Lighting.EnvironmentDiffuseScale = math.clamp(k.DiffuseScale + m.DiffuseAdd, 0, 1)
@@ -534,9 +585,24 @@ local function applyCombined()
 	dof.FarIntensity = math.clamp(k.DofFarIntensity + m.DofAdd, 0, 1)
 	dof.NearIntensity = 0
 
-	rain.Rate = 900 * m.Rain
-	rain.Enabled = m.Rain > 0.01
+	rain.Rate = RAINFX.MaxRate * m.Rain
+	-- Keep the emitter enabled so existing drops finish their lifetime instead of vanishing
+	if not rain.Enabled then
+		rain.Enabled = true
+	end
 	rain.Acceleration = WIND_DIR * m.WindSpeed * 1.6
+	-- Streaks get slightly more opaque as rain builds (drizzle crisp, heavy rain denser)
+	if m.Rain > 0.005 then
+		local tr = RAINFX.DrizzleTransparency + (RAINFX.HeavyTransparency - RAINFX.DrizzleTransparency) * math.clamp(m.Rain, 0, 1)
+		if math.abs(tr - rainTransparency) > 0.01 then
+			rainTransparency = tr
+			rain.Transparency = NumberSequence.new({
+				NumberSequenceKeypoint.new(0, tr),
+				NumberSequenceKeypoint.new(0.8, math.min(1, tr + 0.1)),
+				NumberSequenceKeypoint.new(1, 1),
+			})
+		end
+	end
 
 	currentMist = m.Mist
 	for i, part in ipairs(mistParts) do
@@ -574,7 +640,7 @@ local function transitionTo(presetName: string, seconds: number?)
 	end
 	weatherFrom = snapshot :: WeatherMod
 	weatherTo = WEATHER[presetName]
-	weatherBlend = 0
+	weatherProgress = 0
 	weatherBlendStart = os.clock()
 	weatherBlendDuration = seconds or Config.TransitionSeconds
 	currentPreset = presetName
@@ -608,7 +674,7 @@ Lighting:SetAttribute(Config.Attributes.Weather, currentPreset)
 -- Ease in from CityBuilder's static lighting over 2.5 s
 weatherFrom = WEATHER[Config.DefaultPreset]
 weatherTo = weatherFrom
-weatherBlend = 1
+weatherProgress = 1
 applyCombined()
 
 Lighting:GetAttributeChangedSignal(Config.Attributes.Weather):Connect(function()
@@ -688,8 +754,9 @@ RunService.Heartbeat:Connect(function(dt: number)
 
 	lampAccum += dt
 	if lampAccum >= 0.1 then
+		local lampDt = math.min(lampAccum, 0.5)
 		lampAccum = 0
-		updateLamps(camPos, currentLampGlow)
+		updateLamps(camPos, currentLampGlow, lampDt)
 	end
 
 	aoAccum += dt

@@ -15,7 +15,7 @@ Wiring follows UK BS 7671 colour conventions: **Live = Brown**, **Neutral = Blue
 ### Option A — open the ready-to-play place file (easiest)
 1. Open **Roblox Studio**.
 2. Choose **File → Open from File…** and pick `Trades-Starter.rbxlx` from this repo.
-3. Press **Play** (F5). This file is the QA-approved build (26 Dec 2026, 29/29 scripts)
+3. Press **Play** (F5). This file is the QA-approved build (27 Dec 2026, 30/30 scripts)
    and already contains every script from `src/`.
 
 ### Option B — edit the code with Rojo
@@ -56,7 +56,8 @@ Trades/
 │   └── client/              # StarterPlayerScripts/Client — UI, camera, controls, audio
 └── assets/
     ├── 3d/vehicles/         # v1.2 exported 3D vehicle models (FBX/GLB/OBJ/Blend) + previews
-    └── audio/               # All 33 final .ogg clips (SFX + 4 district music tracks)
+    ├── 3d/tools/            # Hero props: trades_heavy_spanner + trades_uk_consumer_unit (FBX/GLB)
+    └── audio/               # All 37 final .ogg clips (SFX + 4 district music tracks + 4 toolbelt/pegboard foley clips)
 ```
 
 ### `src/shared/` — shared data & helpers
@@ -76,7 +77,7 @@ Trades/
 | File | What it does |
 |------|--------------|
 | `CityBuilder.server.luau` | Builds the whole 3D world: terrain, hills, roads, pavements, crossings, buildings, props. |
-| `TradeBoardService.server.luau` | Apprentice economy, XP & Trade Ranks, saving (DataStore), global leaderboard, Starter House tool pegboard & 2-slot toolbelt, 4 discipline tasters, tool shop, playable jobs, [R] unstuck. |
+| `TradeBoardService.server.luau` | Apprentice economy, XP & Trade Ranks, saving (DataStore), global leaderboard, Starter House tool pegboard & 2-slot toolbelt, handheld tools (1 / 2), 4 discipline tasters, tool shop, playable jobs, [R] unstuck. |
 | `JobService.server.luau` | Job lifecycle, circuit inspection and payouts. |
 | `PropertyService.server.luau` | Property purchases, the visitable Starter House and city property plots, saving. |
 | `VehicleService.server.luau` | Per-player Trade Vans, physics doors, [E] Push Van, [R] recovery. |
@@ -99,6 +100,7 @@ Trades/
 | `WiringController.client.luau` | Wiring job requests and [J] Studio playtest of a Tier 1 job. |
 | `TutorialController.client.luau` | Frosted iOS wiring modal for the first-login Starter House circuit board tutorial. |
 | `PegboardController.client.luau` | Starter House Tool Pegboard UI: swap tools onto the 2-slot toolbelt and run the 4 discipline taster jobs. |
+| `ToolbeltController.client.luau` | Frosted iOS 2-slot toolbelt HUD (bottom centre): press **1** / **2** or click a slot to hold that toolbelt tool in your right hand, press again to holster. Hidden on the main menu, while driving and while an overlay is open. |
 
 Every script starts with a comment block explaining what it does, so open the file and read the top first.
 
@@ -123,6 +125,7 @@ Every script starts with a comment block explaining what it does, so open the fi
 | **G** | Close the van door (works from the seat or on foot next to a van) |
 | **H** | Repair the van (while seated) |
 | **R** | Recover / flip the van, or unstick your character |
+| **1** / **2** | Equip / holster toolbelt slot 1 or 2 (hold the tool in your right hand) |
 | **P** | Open / close the Phone |
 | **M** | Open / close the full map |
 | **N** | Toggle minimap Heading-up / North-up |
@@ -138,7 +141,7 @@ Studio-only testing shortcuts: **J** runs a Tier 1 wiring job test, **Shift+O** 
 
 Roblox can't play sound files straight from this repo. To hear the custom sounds:
 
-1. `assets/audio/` holds all 33 final `.ogg` clips (footsteps, electrical SFX, UI clicks,
+1. `assets/audio/` holds all 37 final `.ogg` clips (footsteps, electrical SFX, UI clicks, toolbelt/pegboard foley,
    phone notification, job complete, pedestrian voices, indoor room tone, plus the 4 district
    music tracks `trades_district_01.ogg`–`trades_district_04.ogg`).
 2. In Roblox Studio open **Asset Manager → Bulk Import** (or upload via the Creator Dashboard)

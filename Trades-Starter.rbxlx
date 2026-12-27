@@ -2156,6 +2156,10 @@ return BrandConfig
 -- soft sun-accurate shadows, warm-neutral (never cold blue-black) shadow fill, soft warm-charcoal
 -- procedural contact AO, and painterly coastal aerial perspective that keeps Roblox's crisp blocky
 -- silhouettes and lively colours.
+--
+-- UK WEATHER POLISH: overcast / drizzle / heavy rain stay crisp and readable (lifted
+-- cool-silver ambient fill, clean saturation), golden hour is warm but never blown out,
+-- and night keeps a readable moonlit slate-blue fill while streetlamps fade in/out smoothly.
 
 export type State = {
 	ClockTime: number,
@@ -2218,6 +2222,9 @@ AtmosphereConfig.Lighting = {
 	ShadowSoftness = 0.37, -- soft shadows (Jake: 0.34-0.40), still cast strictly from the sun
 }
 
+-- Reference looks for each weather (documentation / future use). The running game builds
+-- weather from the day/night keyframes + AtmosphereConfig.WeatherMods below, so tune
+-- WeatherMods to change how overcast, drizzle and rain look in play.
 AtmosphereConfig.Presets = {
 	ClearGoldenHour = {
 		ClockTime = 15.5,
@@ -2262,12 +2269,13 @@ AtmosphereConfig.Presets = {
 		Wetness = 0,
 	} :: State,
 
+	-- UK overcast: soft, cool-silver light, lifted fill so roads and buildings stay crisp
 	BreezyOvercast = {
 		ClockTime = 14.6,
-		Brightness = 2.2,
-		Exposure = 0.08,
-		Ambient = rgb(118, 114, 108),
-		OutdoorAmbient = rgb(150, 146, 140),
+		Brightness = 2.35,
+		Exposure = 0.1,
+		Ambient = rgb(124, 127, 132),
+		OutdoorAmbient = rgb(158, 161, 166),
 		ColorShiftTop = rgb(250, 244, 234),
 		ColorShiftBottom = rgb(80, 76, 72),
 		DiffuseScale = 0.85,
@@ -2287,9 +2295,9 @@ AtmosphereConfig.Presets = {
 		WindSpeed = 16,
 
 		CCBrightness = 0.0,
-		CCContrast = 0.04,
-		CCSaturation = 0.02,
-		CCTint = rgb(252, 250, 246),
+		CCContrast = 0.06,
+		CCSaturation = 0.04,
+		CCTint = rgb(250, 251, 252),
 
 		BloomIntensity = 0.14,
 		BloomSize = 20,
@@ -2348,12 +2356,13 @@ AtmosphereConfig.Presets = {
 		Wetness = 0.15,
 	} :: State,
 
+	-- UK drizzle: gentle crisp rain, subtle wet sheen (not chrome), still readable
 	LightDrizzle = {
 		ClockTime = 15.0,
-		Brightness = 2.1,
-		Exposure = 0.06,
-		Ambient = rgb(112, 109, 104),
-		OutdoorAmbient = rgb(142, 139, 134),
+		Brightness = 2.25,
+		Exposure = 0.08,
+		Ambient = rgb(119, 122, 127),
+		OutdoorAmbient = rgb(150, 153, 158),
 		ColorShiftTop = rgb(246, 242, 236),
 		ColorShiftBottom = rgb(76, 73, 70),
 		DiffuseScale = 0.82,
@@ -2373,9 +2382,9 @@ AtmosphereConfig.Presets = {
 		WindSpeed = 14,
 
 		CCBrightness = 0.0,
-		CCContrast = 0.05,
-		CCSaturation = 0.03,
-		CCTint = rgb(248, 249, 250),
+		CCContrast = 0.06,
+		CCSaturation = 0.04,
+		CCTint = rgb(248, 250, 252),
 
 		BloomIntensity = 0.16,
 		BloomSize = 20,
@@ -2386,17 +2395,18 @@ AtmosphereConfig.Presets = {
 
 		DofFarIntensity = 0.06,
 
-		Rain = 0.4,
+		Rain = 0.45,
 		Mist = 0.25,
-		Wetness = 0.6,
+		Wetness = 0.45,
 	} :: State,
 
+	-- Heavy rain: moody and rain-swept, but visibility is never crushed
 	HeavyRain = {
 		ClockTime = 15.3,
-		Brightness = 1.8,
-		Exposure = 0.04,
-		Ambient = rgb(100, 98, 95),
-		OutdoorAmbient = rgb(126, 124, 121),
+		Brightness = 2.0,
+		Exposure = 0.07,
+		Ambient = rgb(110, 113, 118),
+		OutdoorAmbient = rgb(138, 141, 146),
 		ColorShiftTop = rgb(238, 238, 238),
 		ColorShiftBottom = rgb(68, 66, 64),
 		DiffuseScale = 0.8,
@@ -2415,10 +2425,10 @@ AtmosphereConfig.Presets = {
 		CloudColor = rgb(188, 190, 194),
 		WindSpeed = 28,
 
-		CCBrightness = -0.01,
-		CCContrast = 0.07,
-		CCSaturation = -0.02,
-		CCTint = rgb(244, 246, 248),
+		CCBrightness = 0.0,
+		CCContrast = 0.06,
+		CCSaturation = 0.02,
+		CCTint = rgb(245, 247, 250),
 
 		BloomIntensity = 0.18,
 		BloomSize = 22,
@@ -2431,7 +2441,7 @@ AtmosphereConfig.Presets = {
 
 		Rain = 1,
 		Mist = 0.35,
-		Wetness = 1,
+		Wetness = 0.85,
 	} :: State,
 } :: { [string]: State }
 
@@ -2569,15 +2579,15 @@ AtmosphereConfig.TimeKeyframes = {
 	}),
 	-- Golden-hour sunset (16:00-18:45): rich amber-gold sun, warm horizon glare
 	kf(17.6, {
-		Brightness = 2.55, Exposure = 0.06,
+		Brightness = 2.55, Exposure = 0.04,
 		Ambient = rgb(108, 96, 86), OutdoorAmbient = rgb(146, 128, 110),
 		ColorShiftTop = rgb(255, 214, 160), ColorShiftBottom = rgb(82, 64, 52),
 		DiffuseScale = 0.7, SpecularScale = 0.8, ShadowSoftness = 0.38,
 		AtmoDensity = 0.3, AtmoOffset = 0.12, AtmoColor = rgb(222, 200, 184), AtmoDecay = rgb(240, 170, 110),
-		AtmoGlare = 0.6, AtmoHaze = 1.8,
+		AtmoGlare = 0.48, AtmoHaze = 1.8,
 		CloudCover = 0.44, CloudDensity = 0.56, CloudColor = rgb(255, 222, 186),
 		CCBrightness = 0.0, CCContrast = 0.09, CCSaturation = 0.1, CCTint = rgb(255, 240, 220),
-		BloomIntensity = 0.26, BloomSize = 24, BloomThreshold = 2.0,
+		BloomIntensity = 0.24, BloomSize = 24, BloomThreshold = 2.15,
 		SunRaysIntensity = 0.08, SunRaysSpread = 0.9, DofFarIntensity = 0.07,
 		AOStrength = 0.95,
 	}),
@@ -2644,13 +2654,115 @@ AtmosphereConfig.AO = {
 
 -- Distance-pooled dusk/night streetlamp glow
 AtmosphereConfig.Lamps = {
-	PoolRadius = 220,
-	MaxLights = 18,
-	ShadowBudget = 2, -- nearest lamps allowed to cast shadows at night
-	Range = 30,
-	Brightness = 1.6,
-	Color = rgb(255, 214, 160),
+	PoolRadius = 220, -- studs around the camera in which lamps can be lit
+	MaxLights = 18, -- size of the reusable PointLight pool
+	ShadowBudget = 2, -- nearest lamps allowed to cast shadows at night (RTX 2060 budget, keep &lt;= 2)
+	Range = 34,
+	Brightness = 2.0,
+	Color = rgb(255, 206, 146), -- warm sodium / warm-LED tone
+	-- Distance fade: a lamp is full strength inside FadeStart x (pool edge) and fades
+	-- smoothly to zero at the pool edge, so lights never pop on/off as you drive past.
+	FadeStart = 0.7,
+	FadeRate = 7, -- temporal smoothing rate of each pooled light's fade (per second)
 }
+
+-- Wet-road sheen (client-side asphalt only). Reflectance stays modest so wet tarmac
+-- reads as damp, never like chrome.
+AtmosphereConfig.WetRoads = {
+	MaxReflectance = 0.15, -- reflectance of fully wet asphalt (HeavyRain)
+	Darken = 0.22, -- how much fully wet asphalt darkens (0..1)
+	UpdateEpsilon = 0.004, -- skip rewrites when wetness changed less than this
+}
+
+-- Rain streak look (camera-following emitter)
+AtmosphereConfig.RainFX = {
+	MaxRate = 900, -- particles/second at Rain = 1
+	DrizzleTransparency = 0.3, -- streak transparency at light rain (crisp, visible drops)
+	HeavyTransparency = 0.22, -- streak transparency at full rain
+}
+
+-- Weather modifiers applied ON TOP of the time-of-day keyframe (this is what the game uses).
+-- Multipliers (Mul) scale the keyframe value, Add values are added, Mix values (0..1) blend
+-- toward the given colour. Because they are relative, weather also works at night.
+--   AmbientMul / AmbientTintMix / AmbientTint : lifted cool-silver fill for UK grey skies
+--   SaturationAdd / ContrastAdd               : keep blocky colours clean (never grey sludge)
+export type WeatherMod = {
+	BrightnessMul: number,
+	ExposureAdd: number,
+	AmbientMul: number,
+	AmbientTintMix: number,
+	AmbientTint: Color3,
+	ShadowSoftnessAdd: number,
+	SpecularMul: number,
+	DiffuseAdd: number,
+	DensityAdd: number,
+	HazeAdd: number,
+	GlareMul: number,
+	AtmoMix: number,
+	AtmoColor: Color3,
+	AtmoDecay: Color3,
+	CloudCover: number,
+	CloudBlend: number,
+	CloudDensity: number,
+	CloudTintMix: number,
+	CloudTint: Color3,
+	SaturationAdd: number,
+	ContrastAdd: number,
+	SunRaysMul: number,
+	BloomMul: number,
+	DofAdd: number,
+	WindSpeed: number,
+	Rain: number,
+	Mist: number,
+	Wetness: number,
+	AOMul: number,
+}
+
+AtmosphereConfig.WeatherMods = {
+	ClearGoldenHour = {
+		BrightnessMul = 1, ExposureAdd = 0, AmbientMul = 1, AmbientTintMix = 0, AmbientTint = rgb(170, 176, 184),
+		ShadowSoftnessAdd = 0, SpecularMul = 1, DiffuseAdd = 0,
+		DensityAdd = 0, HazeAdd = 0, GlareMul = 1, AtmoMix = 0, AtmoColor = rgb(206, 213, 224), AtmoDecay = rgb(214, 188, 156),
+		CloudCover = 0.42, CloudBlend = 0, CloudDensity = 0.55, CloudTintMix = 0, CloudTint = rgb(255, 250, 242),
+		SaturationAdd = 0, ContrastAdd = 0, SunRaysMul = 1, BloomMul = 1, DofAdd = 0,
+		WindSpeed = 4, Rain = 0, Mist = 0, Wetness = 0, AOMul = 1,
+	},
+	-- UK overcast: slightly dimmer sun, lifted cool-silver fill, soft shadows, clean colours
+	BreezyOvercast = {
+		BrightnessMul = 0.86, ExposureAdd = 0.05, AmbientMul = 1.14, AmbientTintMix = 0.22, AmbientTint = rgb(172, 178, 186),
+		ShadowSoftnessAdd = 0.22, SpecularMul = 0.75, DiffuseAdd = 0.1,
+		DensityAdd = 0.05, HazeAdd = 0.3, GlareMul = 0.2, AtmoMix = 0.6, AtmoColor = rgb(206, 210, 216), AtmoDecay = rgb(180, 184, 192),
+		CloudCover = 0.78, CloudBlend = 1, CloudDensity = 0.62, CloudTintMix = 0.6, CloudTint = rgb(236, 237, 238),
+		SaturationAdd = -0.02, ContrastAdd = -0.01, SunRaysMul = 0.2, BloomMul = 0.75, DofAdd = 0,
+		WindSpeed = 16, Rain = 0, Mist = 0, Wetness = 0.1, AOMul = 0.7,
+	},
+	CoastalMist = {
+		BrightnessMul = 0.85, ExposureAdd = 0.03, AmbientMul = 1.12, AmbientTintMix = 0.1, AmbientTint = rgb(190, 192, 194),
+		ShadowSoftnessAdd = 0.18, SpecularMul = 0.8, DiffuseAdd = 0.1,
+		DensityAdd = 0.15, HazeAdd = 1.1, GlareMul = 0.6, AtmoMix = 0.7, AtmoColor = rgb(214, 216, 218), AtmoDecay = rgb(196, 194, 190),
+		CloudCover = 0.6, CloudBlend = 0.8, CloudDensity = 0.5, CloudTintMix = 0.5, CloudTint = rgb(244, 242, 238),
+		SaturationAdd = -0.06, ContrastAdd = -0.05, SunRaysMul = 0.6, BloomMul = 1, DofAdd = 0.03,
+		WindSpeed = 5, Rain = 0, Mist = 1, Wetness = 0.15, AOMul = 0.7,
+	},
+	-- UK drizzle: gentle crisp rain, damp (not mirror) roads, readable cool-silver light
+	LightDrizzle = {
+		BrightnessMul = 0.82, ExposureAdd = 0.04, AmbientMul = 1.12, AmbientTintMix = 0.24, AmbientTint = rgb(166, 173, 183),
+		ShadowSoftnessAdd = 0.24, SpecularMul = 1.0, DiffuseAdd = 0.08,
+		DensityAdd = 0.08, HazeAdd = 0.45, GlareMul = 0.15, AtmoMix = 0.7, AtmoColor = rgb(198, 204, 212), AtmoDecay = rgb(168, 174, 184),
+		CloudCover = 0.85, CloudBlend = 1, CloudDensity = 0.66, CloudTintMix = 0.7, CloudTint = rgb(224, 225, 227),
+		SaturationAdd = -0.015, ContrastAdd = 0, SunRaysMul = 0, BloomMul = 0.85, DofAdd = 0,
+		WindSpeed = 14, Rain = 0.45, Mist = 0.25, Wetness = 0.45, AOMul = 0.65,
+	},
+	-- Heavy rain: moody, rain-swept and darker, but fill stays lifted so the road ahead reads
+	HeavyRain = {
+		BrightnessMul = 0.74, ExposureAdd = 0.04, AmbientMul = 1.08, AmbientTintMix = 0.26, AmbientTint = rgb(158, 165, 176),
+		ShadowSoftnessAdd = 0.32, SpecularMul = 1.1, DiffuseAdd = 0.06,
+		DensityAdd = 0.15, HazeAdd = 0.85, GlareMul = 0, AtmoMix = 0.85, AtmoColor = rgb(178, 184, 192), AtmoDecay = rgb(144, 150, 160),
+		CloudCover = 0.96, CloudBlend = 1, CloudDensity = 0.78, CloudTintMix = 0.85, CloudTint = rgb(190, 192, 196),
+		SaturationAdd = -0.03, ContrastAdd = 0, SunRaysMul = 0, BloomMul = 0.9, DofAdd = 0.01,
+		WindSpeed = 28, Rain = 1, Mist = 0.35, Wetness = 0.85, AOMul = 0.55,
+	},
+} :: { [string]: WeatherMod }
 
 -- Non-conflicting debug keys (existing binds: Space, Enter, Esc, M, N, Backspace, K, F, G, H, R, V, J, Alt, Shift, WASD)
 AtmosphereConfig.DebugKeys = {
@@ -2833,6 +2945,18 @@ AudioManifest.Footsteps = {
 		{ Name = "Footstep Grass 03", File = "trades_footstep_grass_03.ogg", SoundId = "", Volume = 0.45 },
 	} :: { AudioEntry },
 } :: { [string]: { AudioEntry } }
+
+--------------------------------------------------------------------------------
+-- Toolbelt &amp; Pegboard Foley (MOD-30): short mono one-shots for holding / holstering a
+-- toolbelt tool (keys 1 / 2) and swapping tools at the Starter House pegboard.
+-- SoundId stays "" until each clip is uploaded; playback helpers stay silent until then.
+--------------------------------------------------------------------------------
+AudioManifest.Toolbelt = {
+	Equip = { Name = "Toolbelt Equip", File = "trades_tool_equip.ogg", SoundId = "", Volume = 0.8 },
+	Holster = { Name = "Toolbelt Holster", File = "trades_tool_holster.ogg", SoundId = "", Volume = 0.8 },
+	PegboardSwap = { Name = "Pegboard Tool Swap", File = "trades_pegboard_swap.ogg", SoundId = "", Volume = 0.8 },
+	SpannerClink = { Name = "Spanner Clink", File = "trades_spanner_clink.ogg", SoundId = "", Volume = 0.8 },
+} :: { [string]: AudioEntry }
 
 --------------------------------------------------------------------------------
 -- Safe playback helpers (never error or play placeholder audio when SoundId == "")
@@ -3049,7 +3173,7 @@ TradeJobsCatalog.Jobs = {
 		xpReward = 65,
 		requiredTools = { "voltage_tester", "insulated_screwdrivers" },
 		customerNote = "Kettle tripped the 32A kitchen MCB and it won't hold. Meter box is right by the front porch.",
-		position = Vector3.new(28, 0, 88),
+		position = Vector3.new(83.4, 0, 87.6), -- LG-4: road-adjacent job site
 		unlockAfter = nil,
 		repeatable = false,
 		steps = {
@@ -3084,7 +3208,7 @@ TradeJobsCatalog.Jobs = {
 		xpReward = 110,
 		requiredTools = { "wire_stripper", "digital_multimeter" },
 		customerNote = "Counter double socket crackled and lost power to the espresso grinder. External isolation panel by the side alley.",
-		position = Vector3.new(-82, 0, -28),
+		position = Vector3.new(65.3, 0, -44.5), -- LG-4: road-adjacent job site
 		unlockAfter = "patel_breaker",
 		repeatable = false,
 		steps = {
@@ -3119,7 +3243,7 @@ TradeJobsCatalog.Jobs = {
 		xpReward = 95,
 		requiredTools = { "voltage_tester", "insulated_screwdrivers" },
 		customerNote = "Dispatch office fluorescent batten keeps strobing and tripping the 6A lighting circuit.",
-		position = Vector3.new(255, 0, 62),
+		position = Vector3.new(230.5, 0, 86.5), -- LG-4: road-adjacent job site
 		unlockAfter = "oak_bakery_socket",
 		repeatable = true,
 		steps = {
@@ -3154,7 +3278,7 @@ TradeJobsCatalog.Jobs = {
 		xpReward = 125,
 		requiredTools = { "wire_stripper", "digital_multimeter" },
 		customerNote = "RCD keeps nuisance-tripping whenever the washing machine spins. Earth clamp looks loose by the meter cabinet.",
-		position = Vector3.new(-215, 0, 128.5), -- shifted +3.5 studs outward, clear of the TownhouseFoundation
+		position = Vector3.new(-211.9, 0, 87.6), -- LG-4: road-adjacent job site
 		unlockAfter = "oak_bakery_socket",
 		repeatable = true,
 		steps = {
@@ -3189,7 +3313,7 @@ TradeJobsCatalog.Jobs = {
 		xpReward = 145,
 		requiredTools = { "voltage_tester", "digital_multimeter" },
 		customerNote = "Commercial under-sink water heater trips its 16A spur every morning rush.",
-		position = Vector3.new(38, 0, -185),
+		position = Vector3.new(53.7, 0, -140), -- LG-4: road-adjacent job site
 		unlockAfter = "oak_bakery_socket",
 		repeatable = true,
 		steps = {
@@ -11300,6 +11424,7 @@ type MessageItem = {
 type PlayerProgress = {
 	ownedTools: { [string]: boolean },
 	equippedTools: { string }, -- MOD-29: toolbelt (tools taken off the Starter House pegboard)
+	heldToolId: string?, -- MOD-30: tool currently held in the right hand (in memory only, never saved)
 	completedTasters: { [string]: boolean }, -- MOD-29: finished apprentice taster jobs
 	beltInitialized: boolean, -- MOD-29: false until the belt has been filled once
 	completedJobs: { [string]: boolean },
@@ -11325,6 +11450,9 @@ type PlayerProgress = {
 }
 
 local playerState: { [Player]: PlayerProgress } = {}
+
+-- MOD-30: forward declaration; the handheld-tool helpers are defined further down (after the pegboard remotes).
+local holsterHeldTool: (player: Player, st: PlayerProgress) -&gt; ()
 
 local function ensureLeaderstats(player: Player): Folder
 	local ls = player:FindFirstChild("leaderstats")
@@ -11497,6 +11625,7 @@ local function initPlayer(player: Player): PlayerProgress
 	local st: PlayerProgress = {
 		ownedTools = {},
 		equippedTools = {},
+		heldToolId = nil,
 		completedTasters = {},
 		beltInitialized = false,
 		completedJobs = {},
@@ -11567,20 +11696,59 @@ local function sanitizeBelt(st: PlayerProgress)
 	st.equippedTools = clean
 end
 
--- First time only (new player or save from before MOD-29): put owned tools on the belt,
--- shop tools first, so existing jobs keep working exactly as before.
+-- True for the 4 free apprentice loan tools that hang on the pegboard.
+local function isLoanTool(toolId: string): boolean
+	return TradeJobsCatalog.GetPegboardTool(toolId) ~= nil
+end
+
+-- First time only (new player or save from before MOD-29): put owned Phone shop tools on
+-- the belt so existing jobs keep working exactly as before.
+-- MOD-30: the free loan tools are NOT auto-placed any more. They used to fill both slots on a
+-- fresh account, so the starter tools bought on the Phone went to the pegboard and the first
+-- Phone mission (Mrs. Patel) was blocked until the player swapped tools at the pegboard.
 local function ensureBeltInitialized(st: PlayerProgress)
 	if st.beltInitialized then
 		sanitizeBelt(st)
 		return
 	end
 	st.equippedTools = {}
-	for _, id in ipairs(allToolIds()) do
-		if st.ownedTools[id] and #st.equippedTools &lt; TradeJobsCatalog.TOOLBELT_SLOTS then
-			table.insert(st.equippedTools, id)
+	for _, t in ipairs(TradeJobsCatalog.Tools) do
+		if st.ownedTools[t.id] and #st.equippedTools &lt; TradeJobsCatalog.TOOLBELT_SLOTS then
+			table.insert(st.equippedTools, t.id)
 		end
 	end
 	st.beltInitialized = true
+end
+
+-- MOD-30 migration for saves written by MOD-29: that version auto-filled a fresh belt with the
+-- first two loan tools (apprentice_tester, site_level). If a returning player's belt is still
+-- exactly that untouched default, clear it so bought starter tools can go straight on the belt.
+-- Any belt the player changed at the pegboard is left alone.
+local function migrateDefaultLoanBelt(st: PlayerProgress)
+	local belt = st.equippedTools
+	if #belt == 2 and belt[1] == "apprentice_tester" and belt[2] == "site_level" then
+		local kept: { string } = {}
+		for _, t in ipairs(TradeJobsCatalog.Tools) do
+			if st.ownedTools[t.id] and #kept &lt; TradeJobsCatalog.TOOLBELT_SLOTS then
+				table.insert(kept, t.id)
+			end
+		end
+		st.equippedTools = kept
+		st.dirty = true
+	end
+end
+
+-- MOD-30: make room on a full belt for a newly bought Phone tool by moving one loan tool
+-- back to the pegboard (loan tools are free and only needed for the pegboard tasters).
+-- Returns true if a slot was freed.
+local function freeSlotByStoringLoanTool(st: PlayerProgress): boolean
+	for i = #st.equippedTools, 1, -1 do
+		if isLoanTool(st.equippedTools[i]) then
+			table.remove(st.equippedTools, i)
+			return true
+		end
+	end
+	return false
 end
 
 local function isOnBelt(st: PlayerProgress, toolId: string): boolean
@@ -11601,6 +11769,7 @@ local function buildSyncPayload(player: Player, extra: { [string]: any }?): { [s
 		rank = st.rank,
 		ownedTools = st.ownedTools,
 		equippedTools = st.equippedTools, -- MOD-29
+		heldToolId = st.heldToolId or "", -- MOD-30
 		completedTasters = st.completedTasters, -- MOD-29
 		completedJobs = st.completedJobs,
 		jobsCompletedCount = st.jobsCompletedCount,
@@ -11754,6 +11923,9 @@ local function loadPlayerData(player: Player)
 	-- unless this save was written after MOD-29 (then keep the player's own belt choice).
 	st.beltInitialized = saved.beltInitialized == true
 	ensureBeltInitialized(st)
+	if saved.beltInitialized == true then
+		migrateDefaultLoanBelt(st) -- MOD-30
+	end
 	if type(saved.completedTasters) == "table" then
 		for k, v in pairs(saved.completedTasters) do
 			if type(k) == "string" and v == true and TradeJobsCatalog.GetTaster(k) then
@@ -12103,7 +12275,11 @@ local function buildJobPanels()
 		local plinth = Instance.new("Part")
 		plinth.Name = "Plinth"
 		plinth.Size = Vector3.new(4.2, 5.2, 2.2)
-		plinth.CFrame = CFrame.new(x, groundY + 1.6, z)
+		-- LG-4 plinth grounding fix: groundY is the road deck (terrain + 1.2), so the old centre
+		-- groundY + 1.6 left the plinth bottom (centre - 2.6) floating at terrain + 0.20.
+		-- Centre groundY + 1.0 puts the bottom at groundY - 1.6 = terrain - 0.4, embedded in the ground.
+		-- The ElectricalPanel box (groundY + 3.2) and its prompt stay at waist/chest height.
+		plinth.CFrame = CFrame.new(x, groundY + 1.0, z)
 		plinth.Color = Color3.fromRGB(168, 128, 102)
 		plinth.Material = Enum.Material.Brick
 		plinth.Anchored = true
@@ -12249,9 +12425,17 @@ BuyToolEvent.OnServerEvent:Connect(function(player: Player, toolId: unknown)
 	-- otherwise it is stored on the Starter House pegboard.
 	ensureBeltInitialized(st)
 	local beltNote = " · stored on your pegboard"
+	-- MOD-30: if the belt is full of loan tools, store one loan tool on the pegboard so the
+	-- bought tool goes on the belt and the Phone missions are never blocked by loan tools.
+	if #st.equippedTools &gt;= TradeJobsCatalog.TOOLBELT_SLOTS then
+		freeSlotByStoringLoanTool(st)
+	end
 	if #st.equippedTools &lt; TradeJobsCatalog.TOOLBELT_SLOTS then
 		table.insert(st.equippedTools, tool.id)
 		beltNote = " · added to your toolbelt"
+	end
+	if st.heldToolId and not isOnBelt(st, st.heldToolId) then
+		holsterHeldTool(player, st) -- MOD-30
 	end
 	st.dirty = true
 	task.spawn(savePlayerData, player, false)
@@ -12549,6 +12733,11 @@ end)
 local function hookPlayer(player: Player)
 	local st = initPlayer(player)
 	player.CharacterAdded:Connect(function(char: Model)
+		-- MOD-30: a respawn starts with empty hands.
+		local curHeld = playerState[player]
+		if curHeld then
+			holsterHeldTool(player, curHeld)
+		end
 		local head = char:WaitForChild("Head", 10)
 		if head and player.Parent == Players then
 			local cur = playerState[player]
@@ -12588,8 +12777,6 @@ for _, p in ipairs(Players:GetPlayers()) do
 	hookPlayer(p)
 end
 
--- MOD-28 loading-screen milestone: remotes + handlers are set up
-Workspace:SetAttribute("TradesRemotesReady", true)
 
 -- MOD-29: Starter House Tool Pegboard, Toolbelt &amp; 4-discipline Apprentice Tasters
 --------------------------------------------------------------------------------
@@ -12605,6 +12792,249 @@ Workspace:SetAttribute("TradesRemotesReady", true)
 --   PegboardAction (client -&gt; server) action: "Equip" | "Unequip" | "CompleteTaster" | "Refresh", id: string?
 local PegboardStateEvent = ensureRemoteEvent(Remotes, "PegboardState")
 local PegboardActionEvent = ensureRemoteEvent(Remotes, "PegboardAction")
+
+--------------------------------------------------------------------------------
+-- MOD-30: Physical handheld tools (keys 1 / 2 on the toolbelt HUD)
+--------------------------------------------------------------------------------
+-- The client HUD (ToolbeltController) fires Remotes/ToolbeltHold with a tool id that is
+-- on the player's 2-slot toolbelt. The server checks it, then welds a small stylised
+-- model of that tool into the character's right hand. Firing the same id again (or nil)
+-- holsters it. Which tool is held is kept in memory only (st.heldToolId) and mirrored to
+-- the Player attribute "TradesHeldTool" so every client script can read it.
+--   ToolbeltHold (client -&gt; server) toolId: string?  (nil / "" / the held id = holster)
+
+local ToolbeltHoldEvent = ensureRemoteEvent(Remotes, "ToolbeltHold")
+
+local HELD_MODEL_NAME = "TradesHeldTool"
+
+-- Muted, premium colours shared by the handheld models.
+local STEEL = Color3.fromRGB(176, 182, 190)
+local DARK = Color3.fromRGB(34, 37, 43)
+local RUBBER = Color3.fromRGB(52, 56, 64)
+local YELLOW = Color3.fromRGB(232, 184, 52)
+local RED = Color3.fromRGB(176, 52, 46)
+local BLUE = Color3.fromRGB(46, 92, 160)
+local SCREEN = Color3.fromRGB(150, 196, 170)
+
+-- Creates one part of a handheld tool and welds it to the Handle at a local offset.
+local function toolPart(model: Model, handle: BasePart, name: string, size: Vector3, offset: CFrame, col: Color3, mat: Enum.Material, shape: Enum.PartType?): BasePart
+	local p = Instance.new("Part")
+	p.Name = name
+	p.Size = size
+	p.Color = col
+	p.Material = mat
+	if shape then
+		p.Shape = shape
+	end
+	p.Anchored = false
+	p.CanCollide = false
+	p.CanTouch = false
+	p.CanQuery = false
+	p.Massless = true
+	p.CastShadow = false
+	p.TopSurface = Enum.SurfaceType.Smooth
+	p.BottomSurface = Enum.SurfaceType.Smooth
+	p.CFrame = handle.CFrame * offset
+	p.Parent = model
+	if p ~= handle then
+		local weld = Instance.new("WeldConstraint")
+		weld.Part0 = handle
+		weld.Part1 = p
+		weld.Parent = p
+	end
+	return p
+end
+
+-- Cylinder helper: Roblox cylinders lie along X, so rotate them to stand along Y (the tool's length).
+local function upright(offset: CFrame): CFrame
+	return offset * CFrame.Angles(0, 0, math.rad(90))
+end
+
+-- Builds a crisp, restrained multi-part model for any known tool id.
+-- The Handle is the grip: it sits in the palm, and the tool extends up (+Y) from it.
+local function buildHandheldToolModel(toolId: string): Model
+	local model = Instance.new("Model")
+	model.Name = HELD_MODEL_NAME
+	model:SetAttribute("ToolId", toolId)
+
+	local handle = Instance.new("Part")
+	handle.Name = "Handle"
+	handle.Size = Vector3.new(0.26, 0.7, 0.26)
+	handle.Color = RUBBER
+	handle.Material = Enum.Material.SmoothPlastic
+	handle.Anchored = false
+	handle.CanCollide = false
+	handle.CanTouch = false
+	handle.CanQuery = false
+	handle.Massless = true
+	handle.CastShadow = false
+	handle.CFrame = CFrame.new()
+	handle.Parent = model
+	model.PrimaryPart = handle
+
+	local function part(name: string, size: Vector3, offset: CFrame, col: Color3, mat: Enum.Material, shape: Enum.PartType?)
+		return toolPart(model, handle, name, size, offset, col, mat, shape)
+	end
+
+	if toolId == "voltage_tester" or toolId == "apprentice_tester" then
+		-- Two-pole tester: dark body with a small screen, probe tip, and a lead to the second probe.
+		local body = if toolId == "voltage_tester" then YELLOW else BLUE
+		handle.Color = DARK
+		part("Body", Vector3.new(0.34, 0.9, 0.22), CFrame.new(0, 0.75, 0), body, Enum.Material.SmoothPlastic)
+		part("Display", Vector3.new(0.2, 0.34, 0.04), CFrame.new(0, 0.82, -0.11), SCREEN, Enum.Material.Neon)
+		part("Probe", Vector3.new(0.5, 0.06, 0.06), upright(CFrame.new(0, 1.45, 0)), STEEL, Enum.Material.Metal, Enum.PartType.Cylinder)
+		part("SecondProbe", Vector3.new(0.36, 0.9, 0.2), CFrame.new(0.42, 0.55, 0), DARK, Enum.Material.SmoothPlastic)
+		part("Lead", Vector3.new(0.36, 0.06, 0.06), CFrame.new(0.24, 0.2, 0), RED, Enum.Material.SmoothPlastic)
+	elseif toolId == "insulated_screwdrivers" then
+		-- VDE screwdriver: red/yellow insulated grip, steel shaft, flat tip.
+		handle.Color = RED
+		part("GripCap", Vector3.new(0.3, 0.16, 0.3), CFrame.new(0, -0.3, 0), YELLOW, Enum.Material.SmoothPlastic)
+		part("Shaft", Vector3.new(0.95, 0.07, 0.07), upright(CFrame.new(0, 1.15, 0)), STEEL, Enum.Material.Metal, Enum.PartType.Cylinder)
+		part("Tip", Vector3.new(0.12, 0.16, 0.03), CFrame.new(0, 1.68, 0), STEEL, Enum.Material.Metal)
+	elseif toolId == "wire_stripper" then
+		-- Stripper / crimper: two dipped handles opening into steel jaws.
+		handle.Color = RED
+		part("GripRight", Vector3.new(0.16, 0.8, 0.18), CFrame.new(0.14, 0.02, 0) * CFrame.Angles(0, 0, math.rad(-8)), BLUE, Enum.Material.SmoothPlastic)
+		part("Pivot", Vector3.new(0.1, 0.22, 0.22), CFrame.new(0.07, 0.5, 0) * CFrame.Angles(0, math.rad(90), 0), STEEL, Enum.Material.Metal, Enum.PartType.Cylinder)
+		part("JawLeft", Vector3.new(0.12, 0.55, 0.16), CFrame.new(0.0, 0.85, 0) * CFrame.Angles(0, 0, math.rad(6)), STEEL, Enum.Material.Metal)
+		part("JawRight", Vector3.new(0.12, 0.55, 0.16), CFrame.new(0.16, 0.85, 0) * CFrame.Angles(0, 0, math.rad(-6)), STEEL, Enum.Material.Metal)
+	elseif toolId == "digital_multimeter" then
+		-- Multimeter: chunky dark case, pale LCD, rotary dial, held upright.
+		handle.Size = Vector3.new(0.62, 1.05, 0.26)
+		handle.Color = DARK
+		part("CaseEdge", Vector3.new(0.7, 1.12, 0.18), CFrame.new(0, 0, 0.05), YELLOW, Enum.Material.SmoothPlastic)
+		part("LCD", Vector3.new(0.46, 0.26, 0.03), CFrame.new(0, 0.3, -0.14), SCREEN, Enum.Material.Neon)
+		part("Dial", Vector3.new(0.08, 0.26, 0.26), CFrame.new(0, -0.12, -0.15) * CFrame.Angles(0, math.rad(90), 0), RUBBER, Enum.Material.SmoothPlastic, Enum.PartType.Cylinder)
+	elseif toolId == "site_level" then
+		-- Box level: long yellow body with one green vial, plus a small tape measure at the grip.
+		handle.Size = Vector3.new(0.22, 0.3, 0.22)
+		part("LevelBody", Vector3.new(0.2, 2.2, 0.42), CFrame.new(0, 1.0, 0), YELLOW, Enum.Material.SmoothPlastic)
+		part("Vial", Vector3.new(0.1, 0.3, 0.12), CFrame.new(0, 1.0, -0.2), SCREEN, Enum.Material.Glass)
+		part("EndCapTop", Vector3.new(0.22, 0.08, 0.44), CFrame.new(0, 2.1, 0), DARK, Enum.Material.SmoothPlastic)
+		part("Tape", Vector3.new(0.2, 0.42, 0.42), CFrame.new(0.28, -0.05, 0), DARK, Enum.Material.SmoothPlastic)
+	elseif toolId == "manifold_gauge" then
+		-- Manifold gauge set: blue bar with two round gauges (blue low side, red high side) and hose stubs.
+		handle.Size = Vector3.new(0.24, 0.5, 0.24)
+		part("Manifold", Vector3.new(1.1, 0.22, 0.26), CFrame.new(0, 0.45, 0), BLUE, Enum.Material.Metal)
+		part("GaugeLow", Vector3.new(0.1, 0.56, 0.56), CFrame.new(-0.32, 0.86, 0) * CFrame.Angles(0, math.rad(90), 0), BLUE, Enum.Material.SmoothPlastic, Enum.PartType.Cylinder)
+		part("GaugeHigh", Vector3.new(0.1, 0.56, 0.56), CFrame.new(0.32, 0.86, 0) * CFrame.Angles(0, math.rad(90), 0), RED, Enum.Material.SmoothPlastic, Enum.PartType.Cylinder)
+		part("FaceLow", Vector3.new(0.03, 0.42, 0.42), CFrame.new(-0.32, 0.86, -0.06) * CFrame.Angles(0, math.rad(90), 0), Color3.fromRGB(236, 238, 240), Enum.Material.SmoothPlastic, Enum.PartType.Cylinder)
+		part("FaceHigh", Vector3.new(0.03, 0.42, 0.42), CFrame.new(0.32, 0.86, -0.06) * CFrame.Angles(0, math.rad(90), 0), Color3.fromRGB(236, 238, 240), Enum.Material.SmoothPlastic, Enum.PartType.Cylinder)
+		part("Hose", Vector3.new(0.5, 0.08, 0.08), upright(CFrame.new(0, 0.05, 0.1)), YELLOW, Enum.Material.SmoothPlastic, Enum.PartType.Cylinder)
+	elseif toolId == "pipe_wrench" then
+		-- Stillson pipe wrench: red handle, steel shank, fixed and hook jaws at the top.
+		handle.Color = RED
+		part("Shank", Vector3.new(0.16, 1.1, 0.22), CFrame.new(0, 0.85, 0), STEEL, Enum.Material.Metal)
+		part("Adjuster", Vector3.new(0.24, 0.18, 0.26), CFrame.new(0, 1.05, 0), DARK, Enum.Material.Metal)
+		part("FixedJaw", Vector3.new(0.5, 0.18, 0.22), CFrame.new(0.12, 1.45, 0), STEEL, Enum.Material.Metal)
+		part("HookJaw", Vector3.new(0.18, 0.42, 0.22), CFrame.new(-0.16, 1.62, 0), STEEL, Enum.Material.Metal)
+	else
+		-- Clean generic fallback for any other / future tool id: steel shaft with a dark collar.
+		part("Collar", Vector3.new(0.3, 0.1, 0.3), CFrame.new(0, 0.38, 0), STEEL, Enum.Material.Metal)
+		part("Shaft", Vector3.new(0.8, 0.12, 0.12), upright(CFrame.new(0, 0.82, 0)), STEEL, Enum.Material.Metal, Enum.PartType.Cylinder)
+		part("Head", Vector3.new(0.42, 0.2, 0.2), CFrame.new(0, 1.28, 0), DARK, Enum.Material.Metal)
+	end
+	return model
+end
+
+-- Removes the held-tool model from the character (if any).
+local function destroyHeldToolModel(player: Player)
+	local char = player.Character
+	if not char then
+		return
+	end
+	for _, child in ipairs(char:GetChildren()) do
+		if child.Name == HELD_MODEL_NAME then
+			child:Destroy()
+		end
+	end
+end
+
+-- Holster: drop the model, forget the held id, clear the attribute.
+holsterHeldTool = function(player: Player, st: PlayerProgress)
+	destroyHeldToolModel(player)
+	st.heldToolId = nil
+	player:SetAttribute("TradesHeldTool", "")
+end
+
+-- Welds the tool model into the right hand (R15 "RightHand", R6 "Right Arm").
+-- Returns true if the model was attached.
+local function attachHeldTool(player: Player, toolId: string): boolean
+	local char = player.Character
+	local hum = if char then char:FindFirstChildOfClass("Humanoid") else nil
+	if not char or not hum or hum.Health &lt;= 0 then
+		return false
+	end
+	local isR15 = hum.RigType == Enum.HumanoidRigType.R15
+	local hand = char:FindFirstChild(if isR15 then "RightHand" else "Right Arm")
+	if not hand or not hand:IsA("BasePart") then
+		return false
+	end
+
+	destroyHeldToolModel(player)
+	local model = buildHandheldToolModel(toolId)
+	local handle = model.PrimaryPart :: BasePart
+
+	-- Grip: the palm point. R15 hands expose a RightGripAttachment; otherwise use the
+	-- classic tool grip (bottom of the R6 arm / lower part of the R15 hand).
+	local grip = hand:FindFirstChild("RightGripAttachment")
+	local palm: CFrame
+	if grip and grip:IsA("Attachment") then
+		palm = grip.CFrame
+	elseif isR15 then
+		palm = CFrame.new(0, -hand.Size.Y / 2 + 0.1, 0)
+	else
+		palm = CFrame.new(0, -1, 0)
+	end
+	-- Turn the grip so the tool's +Y (its length) points forward out of the fist,
+	-- tilted slightly up, like holding a screwdriver ready to work.
+	local hold = palm * CFrame.Angles(math.rad(-80), 0, 0)
+
+	local motor = Instance.new("Motor6D")
+	motor.Name = "TradesToolGrip"
+	motor.Part0 = hand
+	motor.Part1 = handle
+	motor.C0 = hold
+	motor.C1 = CFrame.new()
+	motor.Parent = handle
+
+	model.Parent = char
+	return true
+end
+
+local toolbeltHoldLast: { [Player]: number } = {}
+
+ToolbeltHoldEvent.OnServerEvent:Connect(function(player: Player, toolId: unknown)
+	local now = os.clock()
+	if toolbeltHoldLast[player] and now - toolbeltHoldLast[player] &lt; 0.12 then
+		return
+	end
+	toolbeltHoldLast[player] = now
+
+	local st = initPlayer(player)
+	if toolId ~= nil and typeof(toolId) ~= "string" then
+		return
+	end
+
+	-- Holster request: nil, empty string, or pressing the key of the tool already in hand.
+	if toolId == nil or toolId == "" or toolId == st.heldToolId then
+		holsterHeldTool(player, st)
+		return
+	end
+
+	-- Only tools currently on the toolbelt can be held.
+	if not isOnBelt(st, toolId) then
+		return
+	end
+	if attachHeldTool(player, toolId) then
+		st.heldToolId = toolId
+		player:SetAttribute("TradesHeldTool", toolId)
+	end
+end)
+
+-- MOD-28 loading-screen milestone: set only after EVERY remote exists, including the
+-- MOD-29 pegboard remotes and the MOD-30 ToolbeltHold remote (clients WaitForChild them).
+Workspace:SetAttribute("TradesRemotesReady", true)
 
 local PEG_HOUSE_X, PEG_HOUSE_Z = -46, 54
 local PEG_LOCAL_X = -12.62 -- inside face of the back wall is local x = -12.8
@@ -12763,6 +13193,7 @@ sendPegboard = function(player: Player, action: string, extra: { [string]: any }
 		completedTasters = st.completedTasters,
 		ownedTools = st.ownedTools,
 		beltSlots = TradeJobsCatalog.TOOLBELT_SLOTS,
+		heldToolId = st.heldToolId or "", -- MOD-30
 	}
 	if extra then
 		for k, v in pairs(extra) do
@@ -12807,6 +13238,9 @@ PegboardActionEvent.OnServerEvent:Connect(function(player: Player, action: unkno
 			if slot then
 				table.remove(st.equippedTools, slot)
 				st.dirty = true
+				if st.heldToolId == id then
+					holsterHeldTool(player, st) -- MOD-30: can't keep holding a tool that left the belt
+				end
 				pushState(player, nil)
 				sendPegboard(player, "Update", { toast = toolName .. " stored on the pegboard.", toastTone = "green" })
 			else
@@ -12889,6 +13323,7 @@ end)
 
 Players.PlayerRemoving:Connect(function(player: Player)
 	pegboardLastAction[player] = nil
+	toolbeltHoldLast[player] = nil -- MOD-30
 end)
 
 task.spawn(buildPegboard)
@@ -20518,7 +20953,6 @@ return AmbientOcclusion
 local Lighting = game:GetService("Lighting")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
-local TweenService = game:GetService("TweenService")
 local UserInputService = game:GetService("UserInputService")
 local Workspace = game:GetService("Workspace")
 
@@ -20682,95 +21116,30 @@ end
 -- Weather modifiers (multipliers / blends applied on top of the time-of-day baseline)
 --------------------------------------------------------------------------------
 
-type WeatherMod = {
-	BrightnessMul: number,
-	ExposureAdd: number,
-	AmbientMul: number,
-	ShadowSoftnessAdd: number,
-	SpecularMul: number,
-	DiffuseAdd: number,
-	DensityAdd: number,
-	HazeAdd: number,
-	GlareMul: number,
-	AtmoMix: number, -- 0..1 blend of atmosphere colour/decay toward the weather colours
-	AtmoColor: Color3,
-	AtmoDecay: Color3,
-	CloudCover: number,
-	CloudBlend: number, -- 0..1 blend of cloud cover/density toward weather values
-	CloudDensity: number,
-	CloudTintMix: number,
-	CloudTint: Color3,
-	SaturationAdd: number,
-	ContrastAdd: number,
-	SunRaysMul: number,
-	BloomMul: number,
-	DofAdd: number,
-	WindSpeed: number,
-	Rain: number,
-	Mist: number,
-	Wetness: number,
-	AOMul: number,
-}
+-- Weather modifiers live in AtmosphereConfig.WeatherMods so all tuning is in one place.
+type WeatherMod = Config.WeatherMod
 
-local function rgb(r: number, g: number, b: number): Color3
-	return Color3.fromRGB(r, g, b)
-end
+local WEATHER: { [string]: WeatherMod } = Config.WeatherMods
 
-local WEATHER: { [string]: WeatherMod } = {
-	ClearGoldenHour = {
-		BrightnessMul = 1, ExposureAdd = 0, AmbientMul = 1, ShadowSoftnessAdd = 0, SpecularMul = 1, DiffuseAdd = 0,
-		DensityAdd = 0, HazeAdd = 0, GlareMul = 1, AtmoMix = 0, AtmoColor = rgb(206, 213, 224), AtmoDecay = rgb(214, 188, 156),
-		CloudCover = 0.42, CloudBlend = 0, CloudDensity = 0.55, CloudTintMix = 0, CloudTint = rgb(255, 250, 242),
-		SaturationAdd = 0, ContrastAdd = 0, SunRaysMul = 1, BloomMul = 1, DofAdd = 0,
-		WindSpeed = 4, Rain = 0, Mist = 0, Wetness = 0, AOMul = 1,
-	},
-	BreezyOvercast = {
-		BrightnessMul = 0.8, ExposureAdd = 0.03, AmbientMul = 1.1, ShadowSoftnessAdd = 0.22, SpecularMul = 0.75, DiffuseAdd = 0.1,
-		DensityAdd = 0.05, HazeAdd = 0.3, GlareMul = 0.2, AtmoMix = 0.6, AtmoColor = rgb(204, 208, 214), AtmoDecay = rgb(176, 180, 188),
-		CloudCover = 0.78, CloudBlend = 1, CloudDensity = 0.62, CloudTintMix = 0.6, CloudTint = rgb(236, 236, 234),
-		SaturationAdd = -0.05, ContrastAdd = -0.03, SunRaysMul = 0.2, BloomMul = 0.75, DofAdd = 0,
-		WindSpeed = 16, Rain = 0, Mist = 0, Wetness = 0.1, AOMul = 0.7,
-	},
-	CoastalMist = {
-		BrightnessMul = 0.85, ExposureAdd = 0.03, AmbientMul = 1.12, ShadowSoftnessAdd = 0.18, SpecularMul = 0.8, DiffuseAdd = 0.1,
-		DensityAdd = 0.15, HazeAdd = 1.1, GlareMul = 0.6, AtmoMix = 0.7, AtmoColor = rgb(214, 216, 218), AtmoDecay = rgb(196, 194, 190),
-		CloudCover = 0.6, CloudBlend = 0.8, CloudDensity = 0.5, CloudTintMix = 0.5, CloudTint = rgb(244, 242, 238),
-		SaturationAdd = -0.06, ContrastAdd = -0.05, SunRaysMul = 0.6, BloomMul = 1, DofAdd = 0.03,
-		WindSpeed = 5, Rain = 0, Mist = 1, Wetness = 0.15, AOMul = 0.7,
-	},
-	LightDrizzle = {
-		BrightnessMul = 0.76, ExposureAdd = 0.02, AmbientMul = 1.06, ShadowSoftnessAdd = 0.24, SpecularMul = 1.05, DiffuseAdd = 0.08,
-		DensityAdd = 0.09, HazeAdd = 0.5, GlareMul = 0.15, AtmoMix = 0.7, AtmoColor = rgb(196, 202, 210), AtmoDecay = rgb(164, 170, 180),
-		CloudCover = 0.85, CloudBlend = 1, CloudDensity = 0.66, CloudTintMix = 0.7, CloudTint = rgb(222, 222, 222),
-		SaturationAdd = -0.04, ContrastAdd = -0.02, SunRaysMul = 0, BloomMul = 0.85, DofAdd = 0,
-		WindSpeed = 14, Rain = 0.4, Mist = 0.25, Wetness = 0.6, AOMul = 0.65,
-	},
-	HeavyRain = {
-		BrightnessMul = 0.66, ExposureAdd = 0, AmbientMul = 1.0, ShadowSoftnessAdd = 0.32, SpecularMul = 1.15, DiffuseAdd = 0.06,
-		DensityAdd = 0.17, HazeAdd = 1.0, GlareMul = 0, AtmoMix = 0.85, AtmoColor = rgb(176, 182, 190), AtmoDecay = rgb(140, 146, 156),
-		CloudCover = 0.96, CloudBlend = 1, CloudDensity = 0.78, CloudTintMix = 0.85, CloudTint = rgb(188, 190, 194),
-		SaturationAdd = -0.08, ContrastAdd = -0.01, SunRaysMul = 0, BloomMul = 0.9, DofAdd = 0.01,
-		WindSpeed = 28, Rain = 1, Mist = 0.35, Wetness = 1, AOMul = 0.55,
-	},
-}
-
-local MOD_COLORS = { AtmoColor = true, AtmoDecay = true, CloudTint = true }
+local MOD_COLORS = { AtmoColor = true, AtmoDecay = true, CloudTint = true, AmbientTint = true }
 
 local weatherFrom: WeatherMod = WEATHER[Config.DefaultPreset]
 local weatherTo: WeatherMod = weatherFrom
-local weatherBlend = 1 -- 0 = fully weatherFrom, 1 = fully weatherTo
+local weatherProgress = 1 -- LINEAR progress 0..1 of the current weather crossfade
 local weatherBlendStart = 0
 local weatherBlendDuration = 0
 local currentPreset = Config.DefaultPreset
 local blendedMod: { [string]: any } = {}
 
+-- Crossfades weatherFrom -&gt; weatherTo. The linear progress is eased with a cosine
+-- (smoothstep-like) curve so every value starts and ends gently, with no snap.
+-- Rain, mist, wet roads, clouds and wind all read from this one blended table,
+-- so they always move together.
 local function blendWeather(out: { [string]: any })
-	local t = weatherBlend
-	if weatherBlendDuration &gt; 0 and t &lt; 1 then
-		local a = math.clamp((os.clock() - weatherBlendStart) / weatherBlendDuration, 0, 1)
-		t = TweenService:GetValue(a, Enum.EasingStyle.Sine, Enum.EasingDirection.InOut)
-		weatherBlend = t
+	if weatherBlendDuration &gt; 0 and weatherProgress &lt; 1 then
+		weatherProgress = math.clamp((os.clock() - weatherBlendStart) / weatherBlendDuration, 0, 1)
 	end
+	local t = cosineEase(weatherProgress)
 	local fa: any = weatherFrom
 	local fb: any = weatherTo
 	for k, va in pairs(fa) do
@@ -20824,9 +21193,11 @@ rain.LightEmission = 0.25
 rain.LightInfluence = 0.6
 rain.Size = NumberSequence.new(0.22)
 rain.Squash = NumberSequence.new(6)
+local RAINFX = Config.RainFX
+local rainTransparency = -1 -- last applied streak transparency (avoid rebuilding the sequence)
 rain.Transparency = NumberSequence.new({
-	NumberSequenceKeypoint.new(0, 0.45),
-	NumberSequenceKeypoint.new(0.8, 0.55),
+	NumberSequenceKeypoint.new(0, RAINFX.DrizzleTransparency),
+	NumberSequenceKeypoint.new(0.8, RAINFX.DrizzleTransparency + 0.1),
 	NumberSequenceKeypoint.new(1, 1),
 })
 rain.Lifetime = NumberRange.new(0.55, 0.75)
@@ -20853,6 +21224,7 @@ local currentMist = 0
 type RoadOriginal = { reflectance: number, color: Color3 }
 local roadOriginals: { [BasePart]: RoadOriginal } = {}
 local lastWetness = -1
+local WET = Config.WetRoads
 
 local function indexRoads()
 	table.clear(roadOriginals)
@@ -20868,14 +21240,15 @@ local function indexRoads()
 end
 
 local function applyWetness(w: number)
-	if math.abs(w - lastWetness) &lt; 0.015 then
+	-- Always land exactly on fully dry / target so a finished crossfade never leaves a residue
+	if math.abs(w - lastWetness) &lt; WET.UpdateEpsilon and not (w &lt;= 0 and lastWetness ~= 0) then
 		return
 	end
 	lastWetness = w
 	for part, orig in pairs(roadOriginals) do
 		if part.Parent then
-			part.Reflectance = orig.reflectance + (0.22 - orig.reflectance) * w
-			part.Color = orig.color:Lerp(orig.color:Lerp(Color3.new(0, 0, 0), 0.28), w)
+			part.Reflectance = orig.reflectance + (WET.MaxReflectance - orig.reflectance) * w
+			part.Color = orig.color:Lerp(orig.color:Lerp(Color3.new(0, 0, 0), WET.Darken), w)
 		end
 	end
 end
@@ -20930,17 +21303,37 @@ local function lampFactor(t: number): number
 	return 0
 end
 
-local function updateLamps(focus: Vector3, glow: number)
+-- Pooled lights stick to the lamp they are lighting (no swapping a live light onto another
+-- pole). A lamp that drops out of the nearest-MaxLights set fades out in place, then its
+-- light is freed for a new lamp, which fades in from zero. Distance fade toward the pool
+-- edge means lamps at the boundary are already dark, so nothing pops as you drive past.
+local lampHead: { BasePart? } = {} -- lamp currently owned by each pooled light
+local lampLevel: { number } = {} -- smoothed 0..1 fade level of each pooled light
+local lampNear: { { head: BasePart, d2: number } } = {} -- reused scratch list
+local lampWanted: { [BasePart]: number } = {} -- wanted lamp -&gt; squared distance
+
+local function smoothstepFade(dist: number, edge: number): number
+	local start = edge * LAMP.FadeStart
+	local t = math.clamp((dist - start) / math.max(1e-3, edge - start), 0, 1)
+	return 1 - t * t * (3 - 2 * t)
+end
+
+local function updateLamps(focus: Vector3, glow: number, dt: number)
+	local count = LAMP.MaxLights
 	if glow &lt;= 0.01 then
-		for _, l in ipairs(lampLights) do
+		for i, l in ipairs(lampLights) do
 			if l.Enabled then
 				l.Enabled = false
 				l.Shadows = false
 			end
+			lampHead[i] = nil
+			lampLevel[i] = 0
 		end
 		return
 	end
-	local near: { { head: BasePart, d2: number } } = {}
+
+	-- Gather lamps inside the pool radius
+	table.clear(lampNear)
 	local r2 = LAMP.PoolRadius * LAMP.PoolRadius
 	for _, h in ipairs(lamps) do
 		if h.Parent then
@@ -20948,25 +21341,110 @@ local function updateLamps(focus: Vector3, glow: number)
 			local dz = h.Position.Z - focus.Z
 			local d2 = dx * dx + dz * dz
 			if d2 &lt; r2 then
-				table.insert(near, { head = h, d2 = d2 })
+				table.insert(lampNear, { head = h, d2 = d2 })
 			end
 		end
 	end
-	table.sort(near, function(x, y)
+	table.sort(lampNear, function(x, y)
 		return x.d2 &lt; y.d2
 	end)
+
+	-- Pool edge: the radius, or (if more lamps are near than pool slots) midway between the
+	-- last included and first excluded lamp, so the outermost lit lamps are faded out.
+	local edge = LAMP.PoolRadius
+	if #lampNear &gt; count then
+		local dIn = math.sqrt(lampNear[count].d2)
+		local dOut = math.sqrt(lampNear[count + 1].d2)
+		edge = math.min(edge, (dIn + dOut) * 0.5)
+	end
+
+	table.clear(lampWanted)
+	local wantCount = math.min(#lampNear, count)
+	for i = 1, wantCount do
+		lampWanted[lampNear[i].head] = lampNear[i].d2
+	end
+
+	local smooth = 1 - math.exp(-LAMP.FadeRate * dt)
+
+	-- Fade owned lights; release lights whose lamp is no longer wanted once faded out
 	for i, l in ipairs(lampLights) do
-		local n = near[i]
-		if n then
-			if l.Parent ~= n.head then
-				l.Parent = n.head
+		local head = lampHead[i]
+		if head then
+			local d2 = lampWanted[head]
+			local target = 0
+			if d2 ~= nil and head.Parent then
+				target = smoothstepFade(math.sqrt(d2), edge)
 			end
+			local level = lampLevel[i] or 0
+			level += (target - level) * smooth
+			if target == 0 and level &lt;= 0.02 then
+				level = 0
+				lampHead[i] = nil
+				l.Enabled = false
+				l.Shadows = false
+			end
+			lampLevel[i] = level
+		end
+	end
+
+	-- Give free lights to wanted lamps that have none yet (they fade in from zero)
+	for i = 1, wantCount do
+		local head = lampNear[i].head
+		local owned = false
+		for sIdx = 1, count do
+			if lampHead[sIdx] == head then
+				owned = true
+				break
+			end
+		end
+		if not owned then
+			for sIdx = 1, count do
+				if lampHead[sIdx] == nil then
+					lampHead[sIdx] = head
+					lampLevel[sIdx] = 0
+					lampLights[sIdx].Parent = head
+					break
+				end
+			end
+		end
+	end
+
+	-- Shadow budget: only the ShadowBudget nearest lit lamps may cast shadows
+	local shadowCut = math.huge
+	if glow &gt; 0.6 and LAMP.ShadowBudget &gt; 0 and #lampNear &gt;= LAMP.ShadowBudget then
+		shadowCut = lampNear[math.min(LAMP.ShadowBudget, #lampNear)].d2
+	elseif glow &gt; 0.6 and LAMP.ShadowBudget &gt; 0 then
+		shadowCut = math.huge
+	end
+
+	local shadowCasters = 0
+	for i, l in ipairs(lampLights) do
+		local head = lampHead[i]
+		local level = lampLevel[i] or 0
+		if head and level &gt; 0.005 then
+			if l.Parent ~= head then
+				l.Parent = head
+			end
+			l.Color = LAMP.Color
+			l.Range = LAMP.Range
+			l.Brightness = LAMP.Brightness * glow * level
 			l.Enabled = true
-			l.Brightness = LAMP.Brightness * glow
-			l.Shadows = i &lt;= LAMP.ShadowBudget and glow &gt; 0.6
-		elseif l.Enabled then
-			l.Enabled = false
-			l.Shadows = false
+			local d2 = lampWanted[head]
+			-- Hard cap: never more than ShadowBudget (&lt;= 2) shadow-casting lamps
+			local wantsShadow = d2 ~= nil and d2 &lt;= shadowCut and glow &gt; 0.6 and level &gt; 0.5
+			if wantsShadow and shadowCasters &lt; LAMP.ShadowBudget then
+				shadowCasters += 1
+				l.Shadows = true
+			else
+				l.Shadows = false
+			end
+		elseif l.Enabled and (not head or level &lt;= 0.005) then
+			if not head then
+				l.Enabled = false
+				l.Shadows = false
+			else
+				l.Brightness = 0
+			end
 		end
 	end
 end
@@ -20999,16 +21477,24 @@ local function applyCombined()
 	Lighting.Brightness = k.Brightness * m.BrightnessMul
 	Lighting.ExposureCompensation = k.Exposure + m.ExposureAdd
 	local ambMul = m.AmbientMul
-	Lighting.Ambient = Color3.new(
+	local amb = Color3.new(
 		math.min(1, k.Ambient.R * ambMul),
 		math.min(1, k.Ambient.G * ambMul),
 		math.min(1, k.Ambient.B * ambMul)
 	)
-	Lighting.OutdoorAmbient = Color3.new(
+	local outAmb = Color3.new(
 		math.min(1, k.OutdoorAmbient.R * ambMul),
 		math.min(1, k.OutdoorAmbient.G * ambMul),
 		math.min(1, k.OutdoorAmbient.B * ambMul)
 	)
+	-- Overcast / rain: nudge the fill toward cool silver (mix is blended, so it crossfades too)
+	local tintMix = m.AmbientTintMix
+	if tintMix &gt; 0 then
+		amb = amb:Lerp(m.AmbientTint, tintMix)
+		outAmb = outAmb:Lerp(m.AmbientTint, tintMix)
+	end
+	Lighting.Ambient = amb
+	Lighting.OutdoorAmbient = outAmb
 	Lighting.ColorShift_Top = k.ColorShiftTop
 	Lighting.ColorShift_Bottom = k.ColorShiftBottom
 	Lighting.EnvironmentDiffuseScale = math.clamp(k.DiffuseScale + m.DiffuseAdd, 0, 1)
@@ -21043,9 +21529,24 @@ local function applyCombined()
 	dof.FarIntensity = math.clamp(k.DofFarIntensity + m.DofAdd, 0, 1)
 	dof.NearIntensity = 0
 
-	rain.Rate = 900 * m.Rain
-	rain.Enabled = m.Rain &gt; 0.01
+	rain.Rate = RAINFX.MaxRate * m.Rain
+	-- Keep the emitter enabled so existing drops finish their lifetime instead of vanishing
+	if not rain.Enabled then
+		rain.Enabled = true
+	end
 	rain.Acceleration = WIND_DIR * m.WindSpeed * 1.6
+	-- Streaks get slightly more opaque as rain builds (drizzle crisp, heavy rain denser)
+	if m.Rain &gt; 0.005 then
+		local tr = RAINFX.DrizzleTransparency + (RAINFX.HeavyTransparency - RAINFX.DrizzleTransparency) * math.clamp(m.Rain, 0, 1)
+		if math.abs(tr - rainTransparency) &gt; 0.01 then
+			rainTransparency = tr
+			rain.Transparency = NumberSequence.new({
+				NumberSequenceKeypoint.new(0, tr),
+				NumberSequenceKeypoint.new(0.8, math.min(1, tr + 0.1)),
+				NumberSequenceKeypoint.new(1, 1),
+			})
+		end
+	end
 
 	currentMist = m.Mist
 	for i, part in ipairs(mistParts) do
@@ -21083,7 +21584,7 @@ local function transitionTo(presetName: string, seconds: number?)
 	end
 	weatherFrom = snapshot :: WeatherMod
 	weatherTo = WEATHER[presetName]
-	weatherBlend = 0
+	weatherProgress = 0
 	weatherBlendStart = os.clock()
 	weatherBlendDuration = seconds or Config.TransitionSeconds
 	currentPreset = presetName
@@ -21117,7 +21618,7 @@ Lighting:SetAttribute(Config.Attributes.Weather, currentPreset)
 -- Ease in from CityBuilder's static lighting over 2.5 s
 weatherFrom = WEATHER[Config.DefaultPreset]
 weatherTo = weatherFrom
-weatherBlend = 1
+weatherProgress = 1
 applyCombined()
 
 Lighting:GetAttributeChangedSignal(Config.Attributes.Weather):Connect(function()
@@ -21197,8 +21698,9 @@ RunService.Heartbeat:Connect(function(dt: number)
 
 	lampAccum += dt
 	if lampAccum &gt;= 0.1 then
+		local lampDt = math.min(lampAccum, 0.5)
 		lampAccum = 0
-		updateLamps(camPos, currentLampGlow)
+		updateLamps(camPos, currentLampGlow, lampDt)
 	end
 
 	aoAccum += dt
@@ -21448,6 +21950,7 @@ local state = {
 	totalXp = 0,
 	rank = TradeJobsCatalog.GetRankForLevel(1),
 	ownedTools = {} :: { [string]: boolean },
+	equippedTools = {} :: { string }, -- MOD-30: 2-slot toolbelt, synced from TradeBoardState (SyncPlayerState)
 	completedJobs = {} :: { [string]: boolean },
 	jobsCompletedCount = 0,
 	activeJobId = nil :: string?,
@@ -21854,7 +22357,7 @@ corner(branchDrawer, 12)
 stroke(branchDrawer, 0.76, ACCENT_AMBER)
 
 local branchGrid = Instance.new("UIGridLayout")
-branchGrid.CellSize = UDim2.new(0.5, -10, 0, 56)
+branchGrid.CellSize = UDim2.new(0.5, -10, 0, 72) -- UG-4: taller cells for 12px wrapped summaries
 branchGrid.CellPadding = UDim2.fromOffset(8, 8)
 branchGrid.Parent = branchDrawer
 local branchPad = Instance.new("UIPadding")
@@ -22104,9 +22607,9 @@ local function renderBranchDrawer()
 		local sub = Instance.new("TextLabel")
 		sub.BackgroundTransparency = 1
 		sub.Position = UDim2.fromOffset(10, 22)
-		sub.Size = UDim2.new(1, -20, 0, 28)
+		sub.Size = UDim2.new(1, -20, 0, 46) -- UG-4: room for up to 3 wrapped lines at 12px
 		sub.Font = Enum.Font.GothamMedium
-		sub.TextSize = 10
+		sub.TextSize = 12 -- UG-4: was 10 (unreadable at 0.571 phone scale on mobile)
 		sub.TextColor3 = TEXT_MUTED
 		sub.TextXAlignment = Enum.TextXAlignment.Left
 		sub.TextWrapped = true
@@ -22433,13 +22936,23 @@ local function renderJobDetail(job: TradeJobsCatalog.TradeJobDef)
 	for _, tid in ipairs(job.requiredTools) do
 		local td = TradeJobsCatalog.GetTool(tid)
 		local owned = state.ownedTools[tid] == true
+		-- MOD-30: a job only counts required tools that are owned AND on the 2-slot toolbelt.
+		local onBelt = owned and table.find(state.equippedTools, tid) ~= nil
+		local toolText: string
+		if onBelt then
+			toolText = "✓  " .. (if td then td.name else tid) .. "  (on belt)"
+		elseif owned then
+			toolText = "◫  " .. (if td then td.name else tid) .. "  (on pegboard — swap in at the Starter House)"
+		else
+			toolText = "✕  Missing · " .. (if td then td.name else tid) .. "  — buy on Tools tab"
+		end
 		detailLabel(
 			card,
 			order,
-			(if owned then "✓  " else "✕  Missing · ") .. (if td then td.name else tid) .. (if owned then "  (in kit)" else "  — buy on Tools tab"),
+			toolText,
 			11,
 			Enum.Font.GothamBold,
-			if owned then ACCENT_GREEN else ACCENT_AMBER
+			if onBelt then ACCENT_GREEN else ACCENT_AMBER
 		)
 		order += 1
 	end
@@ -22807,7 +23320,8 @@ local function refreshPillVisibility()
 	-- MOD-28: also hidden until the intro has been seen (covers frames before IntroController sets the attribute)
 	local introOpen = player:GetAttribute("TradesIntroOpen") ~= false or player:GetAttribute("TradesIntroSeen") ~= true
 	local mapOpen = player:GetAttribute("MapOpen") == true
-	phonePill.Visible = (not introOpen) and (not mapOpen) and (not phoneOpen) and (not repairModalOpen) -- HUD-FIX
+	local pegboardOpen = player:GetAttribute("PegboardOpen") == true -- UG-4: hide under the pegboard panel
+	phonePill.Visible = (not introOpen) and (not mapOpen) and (not phoneOpen) and (not repairModalOpen) and (not pegboardOpen) -- HUD-FIX
 	if (introOpen or mapOpen) and phoneOpen then
 		phoneOpen = false
 		setOverlayVisible(false)
@@ -22897,6 +23411,7 @@ player:GetAttributeChangedSignal("TradesIntroOpen"):Connect(refreshPillVisibilit
 player:GetAttributeChangedSignal("TradesIntroSeen"):Connect(refreshPillVisibility) -- MOD-28
 player:GetAttributeChangedSignal("MapOpen"):Connect(refreshPillVisibility)
 player:GetAttributeChangedSignal("RepairModalOpen"):Connect(refreshPillVisibility)
+player:GetAttributeChangedSignal("PegboardOpen"):Connect(refreshPillVisibility) -- UG-4
 refreshPillVisibility()
 
 --------------------------------------------------------------------------------
@@ -23196,9 +23711,9 @@ corner(widget, 20)
 stroke(widget, 0.8)
 addBubble(widget, 1.02)
 
-local widgetEyebrow = mkLabel(widget, "ACTIVE JOB", 10, Enum.Font.GothamBold, ACCENT_AMBER)
+local widgetEyebrow = mkLabel(widget, "ACTIVE JOB", 12, Enum.Font.GothamBold, ACCENT_AMBER) -- UG-4: was 10
 widgetEyebrow.Position = UDim2.fromOffset(16, 10)
-widgetEyebrow.Size = UDim2.new(1, -32, 0, 14)
+widgetEyebrow.Size = UDim2.new(1, -32, 0, 16)
 widgetEyebrow.TextXAlignment = Enum.TextXAlignment.Left
 widgetEyebrow.Parent = widget
 
@@ -23224,7 +23739,7 @@ appGrid.Size = UDim2.new(1, -36, 0, 232)
 appGrid.BackgroundTransparency = 1
 appGrid.Parent = homeScreen
 local gridLayout = Instance.new("UIGridLayout")
-gridLayout.CellSize = UDim2.fromOffset(80, 110) -- SETTINGS: 2 rows of 5 tiles (3 + 2)
+gridLayout.CellSize = UDim2.fromOffset(104, 110) -- UG-4: wider cells fit 12px tile subtitles ("Firm founder") -- SETTINGS: 2 rows of 5 tiles (3 + 2)
 gridLayout.CellPadding = UDim2.fromOffset(10, 10)
 gridLayout.HorizontalAlignment = Enum.HorizontalAlignment.Center
 gridLayout.SortOrder = Enum.SortOrder.LayoutOrder
@@ -23281,9 +23796,10 @@ local function makeAppTile(view: PhoneView, label: string, glyph: string, top: C
 	name.Size = UDim2.new(1, 0, 0, 16)
 	name.Parent = cell
 
-	local sub = mkLabel(cell, "", 10, Enum.Font.GothamMedium, TEXT_MUTED)
+	local sub = mkLabel(cell, "", 12, Enum.Font.GothamMedium, TEXT_MUTED) -- UG-4: was 10
 	sub.Position = UDim2.fromOffset(0, 92)
-	sub.Size = UDim2.new(1, 0, 0, 14)
+	sub.Size = UDim2.new(1, 0, 0, 16)
+	sub.TextTruncate = Enum.TextTruncate.AtEnd
 	sub.Parent = cell
 
 	local tile = { button = btn, badge = badge, sub = sub }
@@ -23357,7 +23873,7 @@ careerStrip.Position = UDim2.fromOffset(16, 122)
 careerStrip.Size = UDim2.new(1, -32, 0, 64)
 branchDrawer.Parent = appScreen
 branchDrawer.Position = UDim2.fromOffset(16, 192)
-branchDrawer.Size = UDim2.new(1, -32, 0, 150)
+branchDrawer.Size = UDim2.new(1, -32, 0, 154) -- UG-4: fits 2 rows of 72px branch cells
 branchDrawer.Visible = false
 careerStrip.Visible = false
 
@@ -23452,7 +23968,7 @@ do
 	recHead.Position = UDim2.fromOffset(12, 8)
 	recHead.Size = UDim2.new(1, -24, 0, 16)
 	recHead.Font = Enum.Font.GothamBold
-	recHead.TextSize = 10
+	recHead.TextSize = 12 -- UG-4: was 10
 	recHead.TextColor3 = TEXT_MUTED
 	recHead.TextXAlignment = Enum.TextXAlignment.Left
 	recHead.Text = "ROADSIDE RECOVERY"
@@ -23554,7 +24070,7 @@ do
 	lbModeBadge.Position = UDim2.new(0.62, 0, 0, 2)
 	lbModeBadge.Size = UDim2.new(0.24, -4, 0, 18)
 	lbModeBadge.Font = Enum.Font.GothamBold
-	lbModeBadge.TextSize = 9
+	lbModeBadge.TextSize = 12 -- UG-4: was 9
 	lbModeBadge.TextColor3 = ACCENT_AMBER
 	lbModeBadge.Text = "LIVE"
 	lbModeBadge.Parent = lbHeader
@@ -23942,7 +24458,8 @@ local function renderLauncherJobs()
 	head.BackgroundTransparency = 1
 	head.Parent = contentScroll
 	placeLabel(head, "Jobs", UDim2.fromOffset(0, 0), UDim2.new(1, 0, 0, 24), 20, Enum.Font.GothamBlack, TEXT_MAIN).Size = UDim2.new(1, 0, 0, 24)
-	local subL = placeLabel(head, "Local trade gigs • Apply to hear from customers", 11, Enum.Font.GothamMedium, TEXT_MUTED)
+	-- UG-4 P0: pass all 7 placeLabel args (pos + size were missing, which errored and left the app empty)
+	local subL = placeLabel(head, "Local trade gigs • Apply to hear from customers", UDim2.fromOffset(0, 25), UDim2.new(1, 0, 0, 16), 11, Enum.Font.GothamMedium, TEXT_MUTED)
 	subL.Position = UDim2.fromOffset(0, 25)
 	subL.Size = UDim2.new(1, 0, 0, 16)
 
@@ -23969,7 +24486,8 @@ local function renderLauncherJobs()
 		end
 		order += 1
 		local status = getJobStatus(job)
-		local card = glassCard("Job_" .. job.id, order, 132, status.applied and not status.done)
+		-- UG-4: taller card leaves room for a second row of tool chips (see chips below)
+		local card = glassCard("Job_" .. job.id, order, 156, status.applied and not status.done)
 		if not status.unlocked then
 			card.BackgroundTransparency = 0.45
 		end
@@ -23991,20 +24509,26 @@ local function renderLauncherJobs()
 		local chips = Instance.new("Frame")
 		chips.BackgroundTransparency = 1
 		chips.Position = UDim2.fromOffset(14, 52)
-		chips.Size = UDim2.new(1, -28, 0, 20)
-		chips.ClipsDescendants = true
+		-- UG-4: chips wrap onto a second row instead of being clipped horizontally
+		chips.Size = UDim2.new(1, -28, 0, 0)
+		chips.AutomaticSize = Enum.AutomaticSize.Y
+		chips.ClipsDescendants = false
 		chips.Parent = card
 		local cl = Instance.new("UIListLayout")
 		cl.FillDirection = Enum.FillDirection.Horizontal
+		cl.Wraps = true
 		cl.Padding = UDim.new(0, 6)
 		cl.SortOrder = Enum.SortOrder.LayoutOrder
 		cl.Parent = chips
 		for i, tid in ipairs(job.requiredTools) do
 			local td = TradeJobsCatalog.GetTool(tid)
 			local owned = state.ownedTools[tid] == true
-			local chip = mkLabel(chips, (if owned then "✓ " else "🔒 ") .. (if td then td.name else tid), 10, Enum.Font.GothamBold, if owned then ACCENT_GREEN else ACCENT_AMBER)
+			local onBelt = owned and table.find(state.equippedTools, tid) ~= nil -- MOD-30
+			-- UG-4: shorter location suffixes keep two-tool jobs compact
+			local chipText = (if td then td.name else tid) .. (if onBelt then " · belt" elseif owned then " · board" else "")
+			local chip = mkLabel(chips, (if onBelt then "✓ " elseif owned then "◫ " else "🔒 ") .. chipText, 12, Enum.Font.GothamBold, if onBelt then ACCENT_GREEN else ACCENT_AMBER)
 			chip.AutomaticSize = Enum.AutomaticSize.X
-			chip.Size = UDim2.fromOffset(0, 20)
+			chip.Size = UDim2.fromOffset(0, 22)
 			chip.BackgroundColor3 = GLASS_BG
 			chip.BackgroundTransparency = 0.25
 			chip.LayoutOrder = i
@@ -24014,11 +24538,12 @@ local function renderLauncherJobs()
 			cp.PaddingRight = UDim.new(0, 7)
 			cp.Parent = chip
 			corner(chip, 7)
-			stroke(chip, 0.7, if owned then ACCENT_GREEN else ACCENT_AMBER)
+			stroke(chip, 0.7, if onBelt then ACCENT_GREEN else ACCENT_AMBER)
 		end
 
 		-- Action
-		local actionPos = UDim2.fromOffset(14, 84)
+		-- UG-4: action sits below the (up to) two chip rows: chips y 52..100, action y 108..144, card 156
+		local actionPos = UDim2.fromOffset(14, 108)
 		local actionSize = UDim2.new(1, -28, 0, 36)
 		if status.done then
 			local b = launcherButton(card, "Completed", "Completed ✓", Color3.fromRGB(32, 54, 44), ACCENT_GREEN, 0.1)
@@ -24081,7 +24606,8 @@ local function renderLauncherMessages()
 	head.BackgroundTransparency = 1
 	head.Parent = contentScroll
 	placeLabel(head, "Messages", UDim2.fromOffset(0, 0), UDim2.new(1, 0, 0, 24), 20, Enum.Font.GothamBlack, TEXT_MAIN).Size = UDim2.new(1, 0, 0, 24)
-	local s = placeLabel(head, if unread &gt; 0 then string.format("%d unread", unread) else "Customer texts · pin jobs from here", 11, Enum.Font.GothamMedium, TEXT_MUTED)
+	-- UG-4 P0: pass all 7 placeLabel args
+	local s = placeLabel(head, if unread &gt; 0 then string.format("%d unread", unread) else "Customer texts · pin jobs from here", UDim2.fromOffset(0, 25), UDim2.new(1, 0, 0, 16), 11, Enum.Font.GothamMedium, TEXT_MUTED)
 	s.Position = UDim2.fromOffset(0, 25)
 	s.Size = UDim2.new(1, 0, 0, 16)
 
@@ -24224,7 +24750,8 @@ local function renderLauncherTools()
 	head.BackgroundTransparency = 1
 	head.Parent = contentScroll
 	placeLabel(head, "Tools", UDim2.fromOffset(0, 0), UDim2.new(1, 0, 0, 24), 20, Enum.Font.GothamBlack, TEXT_MAIN).Size = UDim2.new(1, 0, 0, 24)
-	local s = placeLabel(head, string.format("Kit: %d / %d owned · Balance £%d", owned, #TradeJobsCatalog.Tools, state.cash), 11, Enum.Font.GothamMedium, TEXT_MUTED)
+	-- UG-4 P0: pass all 7 placeLabel args
+	local s = placeLabel(head, string.format("Kit: %d / %d owned · Balance £%d", owned, #TradeJobsCatalog.Tools, state.cash), UDim2.fromOffset(0, 25), UDim2.new(1, 0, 0, 16), 11, Enum.Font.GothamMedium, TEXT_MUTED)
 	s.Position = UDim2.fromOffset(0, 25)
 	s.Size = UDim2.new(1, 0, 0, 16)
 
@@ -24531,6 +25058,9 @@ SyncPlayerStateEvent.OnClientEvent:Connect(function(payload: { [string]: any })
 	if type(payload.ownedTools) == "table" then
 		state.ownedTools = payload.ownedTools
 	end
+	if type(payload.equippedTools) == "table" then
+		state.equippedTools = payload.equippedTools -- MOD-30
+	end
 	if type(payload.completedJobs) == "table" then
 		state.completedJobs = payload.completedJobs
 	end
@@ -24679,6 +25209,8 @@ local function refreshCenterDot()
 		and not phoneOpen
 		and not repairModalOpen
 		and player:GetAttribute("MapOpen") ~= true
+		and player:GetAttribute("PegboardOpen") ~= true -- UG-4: hide behind the pegboard panel
+		and player:GetAttribute("TutorialWiringOpen") ~= true -- UG-4: hide behind the tutorial wiring modal
 		and player:GetAttribute("TradesSetting_Crosshair") ~= false -- SETTINGS
 	if show then
 		local char = player.Character
@@ -24694,6 +25226,8 @@ end
 
 RunService.RenderStepped:Connect(refreshCenterDot)
 player:GetAttributeChangedSignal("TradesSetting_Crosshair"):Connect(refreshCenterDot)
+player:GetAttributeChangedSignal("PegboardOpen"):Connect(refreshCenterDot) -- UG-4
+player:GetAttributeChangedSignal("TutorialWiringOpen"):Connect(refreshCenterDot) -- UG-4
 refreshCenterDot()
 
 --------------------------------------------------------------------------------
@@ -24849,7 +25383,7 @@ gui.Parent = playerGui
 local pill = Instance.new("Frame")
 pill.Name = "ObjectivePill"
 pill.AnchorPoint = Vector2.new(0.5, 0)
-pill.Position = UDim2.new(0.5, 0, 0, 18)
+pill.Position = UDim2.new(0.5, 0, 0, 58) -- UG-4: sits below the Music toast (y 18..50)
 pill.Size = UDim2.fromOffset(420, 40)
 pill.BackgroundColor3 = GLASS_BG
 pill.BackgroundTransparency = 0.18
@@ -25007,7 +25541,7 @@ local modalOpen = false
 local testing = false
 local completedLocally = false
 
-local NODE_W, NODE_H = 176, 48
+local NODE_W, NODE_H = 216, 48 -- UG-4: wider so "E  —  Earth (Green/Yellow)" fits (~172px text in 174px)
 
 local function makeNode(id: string, side: "Left" | "Right", row: number): Node
 	local def = terminalById(id)
@@ -25048,8 +25582,9 @@ local function makeNode(id: string, side: "Left" | "Right", row: number): Node
 		st.Parent = chip
 	end
 
-	local txt = label(b, "Label", def.short .. "  —  " .. def.name, UDim2.new(1, -44, 1, 0), if side == "Left" then UDim2.fromOffset(36, 0) else UDim2.fromOffset(10, 0), Enum.Font.GothamMedium, 13, TEXT_MAIN)
+	local txt = label(b, "Label", def.short .. "  —  " .. def.name, UDim2.new(1, -42, 1, 0), if side == "Left" then UDim2.fromOffset(36, 0) else UDim2.fromOffset(10, 0), Enum.Font.GothamMedium, 13, TEXT_MAIN)
 	txt.TextXAlignment = if side == "Left" then Enum.TextXAlignment.Left else Enum.TextXAlignment.Right
+	txt.TextTruncate = Enum.TextTruncate.AtEnd -- UG-4: never spill outside the terminal button
 	txt.ZIndex = 4
 
 	-- connection point (small dot on the inner edge)
@@ -25075,8 +25610,10 @@ for row, id in ipairs(PAD_ORDER) do
 end
 
 -- Status line + Energise button
-local statusText = label(modal, "Status", "0 / 4 connected", UDim2.new(0.55, 0, 0, 44), UDim2.fromOffset(24, 378), Enum.Font.GothamMedium, 14, TEXT_MUTED)
+-- UG-4: fixed 356px width ends at x 380, clear of the action button (starts x 386); wraps long messages
+local statusText = label(modal, "Status", "0 / 4 connected", UDim2.fromOffset(356, 44), UDim2.fromOffset(24, 378), Enum.Font.GothamMedium, 14, TEXT_MUTED)
 statusText.TextXAlignment = Enum.TextXAlignment.Left
+statusText.TextWrapped = true
 
 local energiseBtn = Instance.new("TextButton")
 energiseBtn.Name = "EnergiseButton"
@@ -25431,7 +25968,7 @@ local function showCompletionToast(cash: number, xp: number)
 	end
 	toast.Visible = true
 	toast.Position = UDim2.new(0.5, 0, 0, -80)
-	TweenService:Create(toast, TweenInfo.new(0.35, Enum.EasingStyle.Quart, Enum.EasingDirection.Out), { Position = UDim2.new(0.5, 0, 0, 18) }):Play()
+	TweenService:Create(toast, TweenInfo.new(0.35, Enum.EasingStyle.Quart, Enum.EasingDirection.Out), { Position = UDim2.new(0.5, 0, 0, 58) }):Play() -- UG-4: rests below the Music toast
 	task.delay(4, function()
 		TweenService:Create(toast, TweenInfo.new(0.3, Enum.EasingStyle.Quad, Enum.EasingDirection.In), { Position = UDim2.new(0.5, 0, 0, -80) }):Play()
 		task.wait(0.32)
@@ -25540,6 +26077,360 @@ end)
 player:SetAttribute("TutorialWiringOpen", false)
 refreshCompletedVisuals()
 </ProtectedString></Properties></Item>
+<Item class="LocalScript" referent="RBXMOD30TOOLBELTCTRL01"><Properties><string name="Name">ToolbeltController</string><bool name="Disabled">false</bool><ProtectedString name="Source">--!strict
+-- ToolbeltController.client.luau
+-- MOD-30: frosted iOS 2-slot toolbelt HUD (bottom centre) + handheld tools.
+--
+--  * Shows the two tools currently on the toolbelt (slot 1 and slot 2). Tools are put on /
+--    taken off the belt at the Starter House pegboard (PegboardController) or added when
+--    bought on the Phone [P] Tools tab.
+--  * Press 1 / 2, or click a slot, to hold that tool in your right hand. Press the same
+--    slot again to holster it. The server (TradeBoardService) checks the tool is on the
+--    belt, builds the tool model and welds it to the hand.
+--  * The slot of the tool in your hand gets a subtle highlight.
+--
+-- Visibility (strict, nil-safe):
+--  * never on the main menu: needs Player attribute TradesIntroOpen == false AND TradesIntroSeen == true
+--  * hidden while seated / driving (Humanoid.SeatPart ~= nil)
+--  * hidden while an overlay is open (Player attribute UIOverlayOpen == true: Phone, repair modal,
+--    pegboard, tutorial)
+--
+-- Remotes (ReplicatedStorage/Remotes):
+--   SyncPlayerState (server -&gt; client) includes equippedTools
+--   PegboardState   (server -&gt; client) includes equippedTools
+--   ToolbeltHold    (client -&gt; server) toolId: string?  (same id again = holster)
+-- Player attribute:
+--   TradesHeldTool  tool id in hand, or "" when holstered
+
+local Players = game:GetService("Players")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local UserInputService = game:GetService("UserInputService")
+
+local player = Players.LocalPlayer
+local playerGui = player:WaitForChild("PlayerGui") :: PlayerGui
+local Shared = ReplicatedStorage:WaitForChild("Shared")
+local TradeJobsCatalog = require(Shared:WaitForChild("TradeJobsCatalog"))
+
+local Remotes = ReplicatedStorage:WaitForChild("Remotes")
+local SyncPlayerStateEvent = Remotes:WaitForChild("SyncPlayerState") :: RemoteEvent
+local PegboardStateEvent = Remotes:WaitForChild("PegboardState") :: RemoteEvent
+local ToolbeltHoldEvent = Remotes:WaitForChild("ToolbeltHold") :: RemoteEvent
+
+--------------------------------------------------------------------------------
+-- Palette (same frosted glass as PhoneController / PegboardController)
+--------------------------------------------------------------------------------
+local GLASS_BG = Color3.fromRGB(16, 20, 28)
+local SLOT_BG = Color3.fromRGB(24, 30, 42)
+local SLOT_BG_HELD = Color3.fromRGB(36, 46, 64)
+local TEXT_MAIN = Color3.fromRGB(244, 247, 252)
+local TEXT_MUTED = Color3.fromRGB(166, 176, 192)
+local ACCENT = Color3.fromRGB(232, 236, 244)
+
+local SLOT_COUNT = TradeJobsCatalog.TOOLBELT_SLOTS -- 2
+local SLOT_W, SLOT_H, SLOT_GAP, PAD = 132, 52, 8, 8
+
+--------------------------------------------------------------------------------
+-- State
+--------------------------------------------------------------------------------
+local equippedTools: { string } = {}
+
+-- Copies the toolbelt list from a server payload, ignoring anything that isn't a string.
+local function readBelt(list: any)
+	if type(list) ~= "table" then
+		return
+	end
+	local clean: { string } = {}
+	for _, id in ipairs(list) do
+		if type(id) == "string" then
+			table.insert(clean, id)
+		end
+	end
+	equippedTools = clean
+end
+
+-- Short label for a slot: the tool's icon + a trimmed name.
+local function toolIcon(toolId: string): string
+	local shop = TradeJobsCatalog.GetTool(toolId)
+	if shop then
+		return shop.icon
+	end
+	local peg = TradeJobsCatalog.GetPegboardTool(toolId)
+	return if peg then peg.icon else "🛠"
+end
+
+local SHORT_NAMES: { [string]: string } = {
+	voltage_tester = "Voltage Tester",
+	insulated_screwdrivers = "Screwdrivers",
+	wire_stripper = "Wire Stripper",
+	digital_multimeter = "Multimeter",
+	apprentice_tester = "Continuity Tester",
+	site_level = "Site Level",
+	manifold_gauge = "Manifold Gauge",
+	pipe_wrench = "Pipe Wrench",
+}
+
+local function shortName(toolId: string): string
+	return SHORT_NAMES[toolId] or TradeJobsCatalog.GetAnyToolName(toolId)
+end
+
+--------------------------------------------------------------------------------
+-- GUI
+--------------------------------------------------------------------------------
+local gui = Instance.new("ScreenGui")
+gui.Name = "TradesToolbeltGui"
+gui.ResetOnSpawn = false
+gui.IgnoreGuiInset = true
+gui.DisplayOrder = 8 -- below the Phone / pegboard / map panels
+gui.Enabled = false
+gui.Parent = playerGui
+
+local dock = Instance.new("Frame")
+dock.Name = "ToolbeltDock"
+dock.AnchorPoint = Vector2.new(0.5, 1)
+dock.Position = UDim2.new(0.5, 0, 1, -18)
+dock.Size = UDim2.fromOffset(PAD * 2 + SLOT_W * SLOT_COUNT + SLOT_GAP * (SLOT_COUNT - 1), SLOT_H + PAD * 2)
+dock.BackgroundColor3 = GLASS_BG
+dock.BackgroundTransparency = 0.22
+dock.BorderSizePixel = 0
+dock.Parent = gui
+local dockCorner = Instance.new("UICorner")
+dockCorner.CornerRadius = UDim.new(0, 16)
+dockCorner.Parent = dock
+local dockStroke = Instance.new("UIStroke")
+dockStroke.Color = Color3.fromRGB(255, 255, 255)
+dockStroke.Transparency = 0.86
+dockStroke.Thickness = 1
+dockStroke.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
+dockStroke.Parent = dock
+
+type SlotUi = {
+	button: TextButton,
+	stroke: UIStroke,
+	keycap: TextLabel,
+	icon: TextLabel,
+	name: TextLabel,
+}
+
+local slots: { SlotUi } = {}
+
+-- Asks the server to hold the tool in this slot (or holster it if it is already held).
+local function requestSlot(index: number)
+	local toolId = equippedTools[index]
+	if not toolId then
+		return -- empty slot: nothing to hold
+	end
+	ToolbeltHoldEvent:FireServer(toolId)
+end
+
+for i = 1, SLOT_COUNT do
+	local b = Instance.new("TextButton")
+	b.Name = "Slot" .. i
+	b.Position = UDim2.fromOffset(PAD + (i - 1) * (SLOT_W + SLOT_GAP), PAD)
+	b.Size = UDim2.fromOffset(SLOT_W, SLOT_H)
+	b.BackgroundColor3 = SLOT_BG
+	b.BackgroundTransparency = 0.15
+	b.BorderSizePixel = 0
+	b.AutoButtonColor = false
+	b.Text = ""
+	b.Modal = false -- never set Modal = true (it would unlock the mouse)
+	b.Parent = dock
+	local c = Instance.new("UICorner")
+	c.CornerRadius = UDim.new(0, 11)
+	c.Parent = b
+	local st = Instance.new("UIStroke")
+	st.Color = Color3.fromRGB(255, 255, 255)
+	st.Transparency = 0.9
+	st.Thickness = 1
+	st.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
+	st.Parent = b
+
+	-- Keycap badge "1" / "2"
+	local key = Instance.new("TextLabel")
+	key.Name = "Keycap"
+	key.Position = UDim2.fromOffset(8, 8)
+	key.Size = UDim2.fromOffset(18, 18)
+	key.BackgroundColor3 = Color3.fromRGB(255, 255, 255)
+	key.BackgroundTransparency = 0.88
+	key.Font = Enum.Font.GothamBold
+	key.TextSize = 11
+	key.TextColor3 = TEXT_MAIN
+	key.Text = tostring(i)
+	key.Parent = b
+	local kc = Instance.new("UICorner")
+	kc.CornerRadius = UDim.new(0, 5)
+	kc.Parent = key
+
+	local icon = Instance.new("TextLabel")
+	icon.Name = "Icon"
+	icon.BackgroundTransparency = 1
+	icon.Position = UDim2.fromOffset(30, 6)
+	icon.Size = UDim2.new(1, -36, 0, 22)
+	icon.Font = Enum.Font.GothamMedium
+	icon.TextSize = 16
+	icon.TextColor3 = TEXT_MAIN
+	icon.TextXAlignment = Enum.TextXAlignment.Left
+	icon.Text = ""
+	icon.Parent = b
+
+	local name = Instance.new("TextLabel")
+	name.Name = "ToolName"
+	name.BackgroundTransparency = 1
+	name.Position = UDim2.fromOffset(10, 28)
+	name.Size = UDim2.new(1, -18, 0, 18)
+	name.Font = Enum.Font.GothamMedium
+	name.TextSize = 12
+	name.TextColor3 = TEXT_MUTED
+	name.TextXAlignment = Enum.TextXAlignment.Left
+	name.TextTruncate = Enum.TextTruncate.AtEnd
+	name.Text = "Empty"
+	name.Parent = b
+
+	local index = i
+	b.MouseButton1Click:Connect(function()
+		if gui.Enabled then
+			requestSlot(index)
+		end
+	end)
+
+	slots[i] = { button = b, stroke = st, keycap = key, icon = icon, name = name }
+end
+
+--------------------------------------------------------------------------------
+-- Rendering
+--------------------------------------------------------------------------------
+local function heldToolId(): string
+	local v = player:GetAttribute("TradesHeldTool")
+	return if type(v) == "string" then v else ""
+end
+
+local function renderSlots()
+	local held = heldToolId()
+	for i, ui in ipairs(slots) do
+		local toolId = equippedTools[i]
+		if toolId then
+			ui.icon.Text = toolIcon(toolId)
+			ui.name.Text = shortName(toolId)
+			local isHeld = held ~= "" and held == toolId
+			ui.button.BackgroundColor3 = if isHeld then SLOT_BG_HELD else SLOT_BG
+			ui.stroke.Color = if isHeld then ACCENT else Color3.fromRGB(255, 255, 255)
+			ui.stroke.Transparency = if isHeld then 0.35 else 0.9
+			ui.name.TextColor3 = if isHeld then TEXT_MAIN else TEXT_MUTED
+			ui.keycap.BackgroundTransparency = if isHeld then 0.72 else 0.88
+		else
+			ui.icon.Text = ""
+			ui.name.Text = "Empty"
+			ui.button.BackgroundColor3 = SLOT_BG
+			ui.stroke.Color = Color3.fromRGB(255, 255, 255)
+			ui.stroke.Transparency = 0.93
+			ui.name.TextColor3 = TEXT_MUTED
+			ui.keycap.BackgroundTransparency = 0.92
+		end
+	end
+end
+
+--------------------------------------------------------------------------------
+-- Visibility gating
+--------------------------------------------------------------------------------
+local seatedConn: RBXScriptConnection? = nil
+
+local function isSeated(): boolean
+	local char = player.Character
+	local hum = if char then char:FindFirstChildOfClass("Humanoid") else nil
+	return hum ~= nil and hum.SeatPart ~= nil
+end
+
+local function shouldShow(): boolean
+	local introDone = player:GetAttribute("TradesIntroOpen") == false and player:GetAttribute("TradesIntroSeen") == true
+	if not introDone then
+		return false
+	end
+	if player:GetAttribute("UIOverlayOpen") == true then
+		return false
+	end
+	if isSeated() then
+		return false
+	end
+	return true
+end
+
+local function refreshVisibility()
+	local show = shouldShow()
+	if gui.Enabled ~= show then
+		gui.Enabled = show
+	end
+end
+
+-- Watch the current character's Humanoid for sitting down / standing up.
+local function watchCharacter(char: Model)
+	if seatedConn then
+		seatedConn:Disconnect()
+		seatedConn = nil
+	end
+	task.spawn(function()
+		local hum = char:WaitForChild("Humanoid", 10)
+		if hum and hum:IsA("Humanoid") and player.Character == char then
+			seatedConn = hum.Seated:Connect(function()
+				refreshVisibility()
+			end)
+		end
+		refreshVisibility()
+	end)
+	refreshVisibility()
+end
+
+player:GetAttributeChangedSignal("TradesIntroOpen"):Connect(refreshVisibility)
+player:GetAttributeChangedSignal("TradesIntroSeen"):Connect(refreshVisibility)
+player:GetAttributeChangedSignal("UIOverlayOpen"):Connect(refreshVisibility)
+player:GetAttributeChangedSignal("TradesHeldTool"):Connect(renderSlots)
+player.CharacterAdded:Connect(watchCharacter)
+if player.Character then
+	watchCharacter(player.Character)
+end
+
+--------------------------------------------------------------------------------
+-- Keyboard: 1 / 2
+--------------------------------------------------------------------------------
+UserInputService.InputBegan:Connect(function(input: InputObject, gameProcessed: boolean)
+	if gameProcessed then
+		return
+	end
+	if input.UserInputType ~= Enum.UserInputType.Keyboard then
+		return
+	end
+	if not shouldShow() then
+		return -- intro open, driving, or an overlay is open
+	end
+	if input.KeyCode == Enum.KeyCode.One then
+		requestSlot(1)
+	elseif input.KeyCode == Enum.KeyCode.Two then
+		requestSlot(2)
+	end
+end)
+
+--------------------------------------------------------------------------------
+-- Sync from the server
+--------------------------------------------------------------------------------
+SyncPlayerStateEvent.OnClientEvent:Connect(function(payload: any)
+	if type(payload) == "table" and payload.equippedTools ~= nil then
+		readBelt(payload.equippedTools)
+		renderSlots()
+	end
+end)
+
+PegboardStateEvent.OnClientEvent:Connect(function(payload: any)
+	if type(payload) == "table" and payload.equippedTools ~= nil then
+		readBelt(payload.equippedTools)
+		renderSlots()
+	end
+end)
+
+renderSlots()
+refreshVisibility()
+-- Ask for a fresh state in case the server pushed it before this script connected.
+SyncPlayerStateEvent:FireServer("Init")
+
+print("[Trades] ToolbeltController ready (2-slot frosted toolbelt HUD, keys 1 / 2 hold or holster handheld tools).")
+</ProtectedString></Properties></Item>
 <Item class="LocalScript" referent="RBXMOD29PEGBOARDCTRL01"><Properties><string name="Name">PegboardController</string><bool name="Disabled">false</bool><ProtectedString name="Source">--!strict
 -- PegboardController.client.luau
 -- MOD-29: Starter House Tool Pegboard panel (client side).
@@ -25639,7 +26530,7 @@ local gui = Instance.new("ScreenGui")
 gui.Name = "TradesPegboardGui"
 gui.ResetOnSpawn = false
 gui.IgnoreGuiInset = true
-gui.DisplayOrder = 20
+gui.DisplayOrder = 45 -- UG-4: above Minimap (30) and Phone (32) so HUD pills never draw over the panel
 gui.Enabled = false
 gui.Parent = playerGui
 

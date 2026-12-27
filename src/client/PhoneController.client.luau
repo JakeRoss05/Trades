@@ -78,6 +78,7 @@ local state = {
 	totalXp = 0,
 	rank = TradeJobsCatalog.GetRankForLevel(1),
 	ownedTools = {} :: { [string]: boolean },
+	equippedTools = {} :: { string }, -- MOD-30: 2-slot toolbelt, synced from TradeBoardState (SyncPlayerState)
 	completedJobs = {} :: { [string]: boolean },
 	jobsCompletedCount = 0,
 	activeJobId = nil :: string?,
@@ -484,7 +485,7 @@ corner(branchDrawer, 12)
 stroke(branchDrawer, 0.76, ACCENT_AMBER)
 
 local branchGrid = Instance.new("UIGridLayout")
-branchGrid.CellSize = UDim2.new(0.5, -10, 0, 56)
+branchGrid.CellSize = UDim2.new(0.5, -10, 0, 72) -- UG-4: taller cells for 12px wrapped summaries
 branchGrid.CellPadding = UDim2.fromOffset(8, 8)
 branchGrid.Parent = branchDrawer
 local branchPad = Instance.new("UIPadding")
@@ -734,9 +735,9 @@ local function renderBranchDrawer()
 		local sub = Instance.new("TextLabel")
 		sub.BackgroundTransparency = 1
 		sub.Position = UDim2.fromOffset(10, 22)
-		sub.Size = UDim2.new(1, -20, 0, 28)
+		sub.Size = UDim2.new(1, -20, 0, 46) -- UG-4: room for up to 3 wrapped lines at 12px
 		sub.Font = Enum.Font.GothamMedium
-		sub.TextSize = 10
+		sub.TextSize = 12 -- UG-4: was 10 (unreadable at 0.571 phone scale on mobile)
 		sub.TextColor3 = TEXT_MUTED
 		sub.TextXAlignment = Enum.TextXAlignment.Left
 		sub.TextWrapped = true
@@ -1063,13 +1064,23 @@ local function renderJobDetail(job: TradeJobsCatalog.TradeJobDef)
 	for _, tid in ipairs(job.requiredTools) do
 		local td = TradeJobsCatalog.GetTool(tid)
 		local owned = state.ownedTools[tid] == true
+		-- MOD-30: a job only counts required tools that are owned AND on the 2-slot toolbelt.
+		local onBelt = owned and table.find(state.equippedTools, tid) ~= nil
+		local toolText: string
+		if onBelt then
+			toolText = "✓  " .. (if td then td.name else tid) .. "  (on belt)"
+		elseif owned then
+			toolText = "◫  " .. (if td then td.name else tid) .. "  (on pegboard — swap in at the Starter House)"
+		else
+			toolText = "✕  Missing · " .. (if td then td.name else tid) .. "  — buy on Tools tab"
+		end
 		detailLabel(
 			card,
 			order,
-			(if owned then "✓  " else "✕  Missing · ") .. (if td then td.name else tid) .. (if owned then "  (in kit)" else "  — buy on Tools tab"),
+			toolText,
 			11,
 			Enum.Font.GothamBold,
-			if owned then ACCENT_GREEN else ACCENT_AMBER
+			if onBelt then ACCENT_GREEN else ACCENT_AMBER
 		)
 		order += 1
 	end
@@ -1437,7 +1448,8 @@ local function refreshPillVisibility()
 	-- MOD-28: also hidden until the intro has been seen (covers frames before IntroController sets the attribute)
 	local introOpen = player:GetAttribute("TradesIntroOpen") ~= false or player:GetAttribute("TradesIntroSeen") ~= true
 	local mapOpen = player:GetAttribute("MapOpen") == true
-	phonePill.Visible = (not introOpen) and (not mapOpen) and (not phoneOpen) and (not repairModalOpen) -- HUD-FIX
+	local pegboardOpen = player:GetAttribute("PegboardOpen") == true -- UG-4: hide under the pegboard panel
+	phonePill.Visible = (not introOpen) and (not mapOpen) and (not phoneOpen) and (not repairModalOpen) and (not pegboardOpen) -- HUD-FIX
 	if (introOpen or mapOpen) and phoneOpen then
 		phoneOpen = false
 		setOverlayVisible(false)
@@ -1527,6 +1539,7 @@ player:GetAttributeChangedSignal("TradesIntroOpen"):Connect(refreshPillVisibilit
 player:GetAttributeChangedSignal("TradesIntroSeen"):Connect(refreshPillVisibility) -- MOD-28
 player:GetAttributeChangedSignal("MapOpen"):Connect(refreshPillVisibility)
 player:GetAttributeChangedSignal("RepairModalOpen"):Connect(refreshPillVisibility)
+player:GetAttributeChangedSignal("PegboardOpen"):Connect(refreshPillVisibility) -- UG-4
 refreshPillVisibility()
 
 --------------------------------------------------------------------------------
@@ -1826,9 +1839,9 @@ corner(widget, 20)
 stroke(widget, 0.8)
 addBubble(widget, 1.02)
 
-local widgetEyebrow = mkLabel(widget, "ACTIVE JOB", 10, Enum.Font.GothamBold, ACCENT_AMBER)
+local widgetEyebrow = mkLabel(widget, "ACTIVE JOB", 12, Enum.Font.GothamBold, ACCENT_AMBER) -- UG-4: was 10
 widgetEyebrow.Position = UDim2.fromOffset(16, 10)
-widgetEyebrow.Size = UDim2.new(1, -32, 0, 14)
+widgetEyebrow.Size = UDim2.new(1, -32, 0, 16)
 widgetEyebrow.TextXAlignment = Enum.TextXAlignment.Left
 widgetEyebrow.Parent = widget
 
@@ -1854,7 +1867,7 @@ appGrid.Size = UDim2.new(1, -36, 0, 232)
 appGrid.BackgroundTransparency = 1
 appGrid.Parent = homeScreen
 local gridLayout = Instance.new("UIGridLayout")
-gridLayout.CellSize = UDim2.fromOffset(80, 110) -- SETTINGS: 2 rows of 5 tiles (3 + 2)
+gridLayout.CellSize = UDim2.fromOffset(104, 110) -- UG-4: wider cells fit 12px tile subtitles ("Firm founder") -- SETTINGS: 2 rows of 5 tiles (3 + 2)
 gridLayout.CellPadding = UDim2.fromOffset(10, 10)
 gridLayout.HorizontalAlignment = Enum.HorizontalAlignment.Center
 gridLayout.SortOrder = Enum.SortOrder.LayoutOrder
@@ -1911,9 +1924,10 @@ local function makeAppTile(view: PhoneView, label: string, glyph: string, top: C
 	name.Size = UDim2.new(1, 0, 0, 16)
 	name.Parent = cell
 
-	local sub = mkLabel(cell, "", 10, Enum.Font.GothamMedium, TEXT_MUTED)
+	local sub = mkLabel(cell, "", 12, Enum.Font.GothamMedium, TEXT_MUTED) -- UG-4: was 10
 	sub.Position = UDim2.fromOffset(0, 92)
-	sub.Size = UDim2.new(1, 0, 0, 14)
+	sub.Size = UDim2.new(1, 0, 0, 16)
+	sub.TextTruncate = Enum.TextTruncate.AtEnd
 	sub.Parent = cell
 
 	local tile = { button = btn, badge = badge, sub = sub }
@@ -1987,7 +2001,7 @@ careerStrip.Position = UDim2.fromOffset(16, 122)
 careerStrip.Size = UDim2.new(1, -32, 0, 64)
 branchDrawer.Parent = appScreen
 branchDrawer.Position = UDim2.fromOffset(16, 192)
-branchDrawer.Size = UDim2.new(1, -32, 0, 150)
+branchDrawer.Size = UDim2.new(1, -32, 0, 154) -- UG-4: fits 2 rows of 72px branch cells
 branchDrawer.Visible = false
 careerStrip.Visible = false
 
@@ -2082,7 +2096,7 @@ do
 	recHead.Position = UDim2.fromOffset(12, 8)
 	recHead.Size = UDim2.new(1, -24, 0, 16)
 	recHead.Font = Enum.Font.GothamBold
-	recHead.TextSize = 10
+	recHead.TextSize = 12 -- UG-4: was 10
 	recHead.TextColor3 = TEXT_MUTED
 	recHead.TextXAlignment = Enum.TextXAlignment.Left
 	recHead.Text = "ROADSIDE RECOVERY"
@@ -2184,7 +2198,7 @@ do
 	lbModeBadge.Position = UDim2.new(0.62, 0, 0, 2)
 	lbModeBadge.Size = UDim2.new(0.24, -4, 0, 18)
 	lbModeBadge.Font = Enum.Font.GothamBold
-	lbModeBadge.TextSize = 9
+	lbModeBadge.TextSize = 12 -- UG-4: was 9
 	lbModeBadge.TextColor3 = ACCENT_AMBER
 	lbModeBadge.Text = "LIVE"
 	lbModeBadge.Parent = lbHeader
@@ -2572,7 +2586,8 @@ local function renderLauncherJobs()
 	head.BackgroundTransparency = 1
 	head.Parent = contentScroll
 	placeLabel(head, "Jobs", UDim2.fromOffset(0, 0), UDim2.new(1, 0, 0, 24), 20, Enum.Font.GothamBlack, TEXT_MAIN).Size = UDim2.new(1, 0, 0, 24)
-	local subL = placeLabel(head, "Local trade gigs • Apply to hear from customers", 11, Enum.Font.GothamMedium, TEXT_MUTED)
+	-- UG-4 P0: pass all 7 placeLabel args (pos + size were missing, which errored and left the app empty)
+	local subL = placeLabel(head, "Local trade gigs • Apply to hear from customers", UDim2.fromOffset(0, 25), UDim2.new(1, 0, 0, 16), 11, Enum.Font.GothamMedium, TEXT_MUTED)
 	subL.Position = UDim2.fromOffset(0, 25)
 	subL.Size = UDim2.new(1, 0, 0, 16)
 
@@ -2599,7 +2614,8 @@ local function renderLauncherJobs()
 		end
 		order += 1
 		local status = getJobStatus(job)
-		local card = glassCard("Job_" .. job.id, order, 132, status.applied and not status.done)
+		-- UG-4: taller card leaves room for a second row of tool chips (see chips below)
+		local card = glassCard("Job_" .. job.id, order, 156, status.applied and not status.done)
 		if not status.unlocked then
 			card.BackgroundTransparency = 0.45
 		end
@@ -2621,20 +2637,26 @@ local function renderLauncherJobs()
 		local chips = Instance.new("Frame")
 		chips.BackgroundTransparency = 1
 		chips.Position = UDim2.fromOffset(14, 52)
-		chips.Size = UDim2.new(1, -28, 0, 20)
-		chips.ClipsDescendants = true
+		-- UG-4: chips wrap onto a second row instead of being clipped horizontally
+		chips.Size = UDim2.new(1, -28, 0, 0)
+		chips.AutomaticSize = Enum.AutomaticSize.Y
+		chips.ClipsDescendants = false
 		chips.Parent = card
 		local cl = Instance.new("UIListLayout")
 		cl.FillDirection = Enum.FillDirection.Horizontal
+		cl.Wraps = true
 		cl.Padding = UDim.new(0, 6)
 		cl.SortOrder = Enum.SortOrder.LayoutOrder
 		cl.Parent = chips
 		for i, tid in ipairs(job.requiredTools) do
 			local td = TradeJobsCatalog.GetTool(tid)
 			local owned = state.ownedTools[tid] == true
-			local chip = mkLabel(chips, (if owned then "✓ " else "🔒 ") .. (if td then td.name else tid), 10, Enum.Font.GothamBold, if owned then ACCENT_GREEN else ACCENT_AMBER)
+			local onBelt = owned and table.find(state.equippedTools, tid) ~= nil -- MOD-30
+			-- UG-4: shorter location suffixes keep two-tool jobs compact
+			local chipText = (if td then td.name else tid) .. (if onBelt then " · belt" elseif owned then " · board" else "")
+			local chip = mkLabel(chips, (if onBelt then "✓ " elseif owned then "◫ " else "🔒 ") .. chipText, 12, Enum.Font.GothamBold, if onBelt then ACCENT_GREEN else ACCENT_AMBER)
 			chip.AutomaticSize = Enum.AutomaticSize.X
-			chip.Size = UDim2.fromOffset(0, 20)
+			chip.Size = UDim2.fromOffset(0, 22)
 			chip.BackgroundColor3 = GLASS_BG
 			chip.BackgroundTransparency = 0.25
 			chip.LayoutOrder = i
@@ -2644,11 +2666,12 @@ local function renderLauncherJobs()
 			cp.PaddingRight = UDim.new(0, 7)
 			cp.Parent = chip
 			corner(chip, 7)
-			stroke(chip, 0.7, if owned then ACCENT_GREEN else ACCENT_AMBER)
+			stroke(chip, 0.7, if onBelt then ACCENT_GREEN else ACCENT_AMBER)
 		end
 
 		-- Action
-		local actionPos = UDim2.fromOffset(14, 84)
+		-- UG-4: action sits below the (up to) two chip rows: chips y 52..100, action y 108..144, card 156
+		local actionPos = UDim2.fromOffset(14, 108)
 		local actionSize = UDim2.new(1, -28, 0, 36)
 		if status.done then
 			local b = launcherButton(card, "Completed", "Completed ✓", Color3.fromRGB(32, 54, 44), ACCENT_GREEN, 0.1)
@@ -2711,7 +2734,8 @@ local function renderLauncherMessages()
 	head.BackgroundTransparency = 1
 	head.Parent = contentScroll
 	placeLabel(head, "Messages", UDim2.fromOffset(0, 0), UDim2.new(1, 0, 0, 24), 20, Enum.Font.GothamBlack, TEXT_MAIN).Size = UDim2.new(1, 0, 0, 24)
-	local s = placeLabel(head, if unread > 0 then string.format("%d unread", unread) else "Customer texts · pin jobs from here", 11, Enum.Font.GothamMedium, TEXT_MUTED)
+	-- UG-4 P0: pass all 7 placeLabel args
+	local s = placeLabel(head, if unread > 0 then string.format("%d unread", unread) else "Customer texts · pin jobs from here", UDim2.fromOffset(0, 25), UDim2.new(1, 0, 0, 16), 11, Enum.Font.GothamMedium, TEXT_MUTED)
 	s.Position = UDim2.fromOffset(0, 25)
 	s.Size = UDim2.new(1, 0, 0, 16)
 
@@ -2854,7 +2878,8 @@ local function renderLauncherTools()
 	head.BackgroundTransparency = 1
 	head.Parent = contentScroll
 	placeLabel(head, "Tools", UDim2.fromOffset(0, 0), UDim2.new(1, 0, 0, 24), 20, Enum.Font.GothamBlack, TEXT_MAIN).Size = UDim2.new(1, 0, 0, 24)
-	local s = placeLabel(head, string.format("Kit: %d / %d owned · Balance £%d", owned, #TradeJobsCatalog.Tools, state.cash), 11, Enum.Font.GothamMedium, TEXT_MUTED)
+	-- UG-4 P0: pass all 7 placeLabel args
+	local s = placeLabel(head, string.format("Kit: %d / %d owned · Balance £%d", owned, #TradeJobsCatalog.Tools, state.cash), UDim2.fromOffset(0, 25), UDim2.new(1, 0, 0, 16), 11, Enum.Font.GothamMedium, TEXT_MUTED)
 	s.Position = UDim2.fromOffset(0, 25)
 	s.Size = UDim2.new(1, 0, 0, 16)
 
@@ -3161,6 +3186,9 @@ SyncPlayerStateEvent.OnClientEvent:Connect(function(payload: { [string]: any })
 	if type(payload.ownedTools) == "table" then
 		state.ownedTools = payload.ownedTools
 	end
+	if type(payload.equippedTools) == "table" then
+		state.equippedTools = payload.equippedTools -- MOD-30
+	end
 	if type(payload.completedJobs) == "table" then
 		state.completedJobs = payload.completedJobs
 	end
@@ -3309,6 +3337,8 @@ local function refreshCenterDot()
 		and not phoneOpen
 		and not repairModalOpen
 		and player:GetAttribute("MapOpen") ~= true
+		and player:GetAttribute("PegboardOpen") ~= true -- UG-4: hide behind the pegboard panel
+		and player:GetAttribute("TutorialWiringOpen") ~= true -- UG-4: hide behind the tutorial wiring modal
 		and player:GetAttribute("TradesSetting_Crosshair") ~= false -- SETTINGS
 	if show then
 		local char = player.Character
@@ -3324,6 +3354,8 @@ end
 
 RunService.RenderStepped:Connect(refreshCenterDot)
 player:GetAttributeChangedSignal("TradesSetting_Crosshair"):Connect(refreshCenterDot)
+player:GetAttributeChangedSignal("PegboardOpen"):Connect(refreshCenterDot) -- UG-4
+player:GetAttributeChangedSignal("TutorialWiringOpen"):Connect(refreshCenterDot) -- UG-4
 refreshCenterDot()
 
 --------------------------------------------------------------------------------

@@ -121,7 +121,7 @@ gui.Parent = playerGui
 local pill = Instance.new("Frame")
 pill.Name = "ObjectivePill"
 pill.AnchorPoint = Vector2.new(0.5, 0)
-pill.Position = UDim2.new(0.5, 0, 0, 18)
+pill.Position = UDim2.new(0.5, 0, 0, 58) -- UG-4: sits below the Music toast (y 18..50)
 pill.Size = UDim2.fromOffset(420, 40)
 pill.BackgroundColor3 = GLASS_BG
 pill.BackgroundTransparency = 0.18
@@ -279,7 +279,7 @@ local modalOpen = false
 local testing = false
 local completedLocally = false
 
-local NODE_W, NODE_H = 176, 48
+local NODE_W, NODE_H = 216, 48 -- UG-4: wider so "E  —  Earth (Green/Yellow)" fits (~172px text in 174px)
 
 local function makeNode(id: string, side: "Left" | "Right", row: number): Node
 	local def = terminalById(id)
@@ -320,8 +320,9 @@ local function makeNode(id: string, side: "Left" | "Right", row: number): Node
 		st.Parent = chip
 	end
 
-	local txt = label(b, "Label", def.short .. "  —  " .. def.name, UDim2.new(1, -44, 1, 0), if side == "Left" then UDim2.fromOffset(36, 0) else UDim2.fromOffset(10, 0), Enum.Font.GothamMedium, 13, TEXT_MAIN)
+	local txt = label(b, "Label", def.short .. "  —  " .. def.name, UDim2.new(1, -42, 1, 0), if side == "Left" then UDim2.fromOffset(36, 0) else UDim2.fromOffset(10, 0), Enum.Font.GothamMedium, 13, TEXT_MAIN)
 	txt.TextXAlignment = if side == "Left" then Enum.TextXAlignment.Left else Enum.TextXAlignment.Right
+	txt.TextTruncate = Enum.TextTruncate.AtEnd -- UG-4: never spill outside the terminal button
 	txt.ZIndex = 4
 
 	-- connection point (small dot on the inner edge)
@@ -347,8 +348,10 @@ for row, id in ipairs(PAD_ORDER) do
 end
 
 -- Status line + Energise button
-local statusText = label(modal, "Status", "0 / 4 connected", UDim2.new(0.55, 0, 0, 44), UDim2.fromOffset(24, 378), Enum.Font.GothamMedium, 14, TEXT_MUTED)
+-- UG-4: fixed 356px width ends at x 380, clear of the action button (starts x 386); wraps long messages
+local statusText = label(modal, "Status", "0 / 4 connected", UDim2.fromOffset(356, 44), UDim2.fromOffset(24, 378), Enum.Font.GothamMedium, 14, TEXT_MUTED)
 statusText.TextXAlignment = Enum.TextXAlignment.Left
+statusText.TextWrapped = true
 
 local energiseBtn = Instance.new("TextButton")
 energiseBtn.Name = "EnergiseButton"
@@ -703,7 +706,7 @@ local function showCompletionToast(cash: number, xp: number)
 	end
 	toast.Visible = true
 	toast.Position = UDim2.new(0.5, 0, 0, -80)
-	TweenService:Create(toast, TweenInfo.new(0.35, Enum.EasingStyle.Quart, Enum.EasingDirection.Out), { Position = UDim2.new(0.5, 0, 0, 18) }):Play()
+	TweenService:Create(toast, TweenInfo.new(0.35, Enum.EasingStyle.Quart, Enum.EasingDirection.Out), { Position = UDim2.new(0.5, 0, 0, 58) }):Play() -- UG-4: rests below the Music toast
 	task.delay(4, function()
 		TweenService:Create(toast, TweenInfo.new(0.3, Enum.EasingStyle.Quad, Enum.EasingDirection.In), { Position = UDim2.new(0.5, 0, 0, -80) }):Play()
 		task.wait(0.32)

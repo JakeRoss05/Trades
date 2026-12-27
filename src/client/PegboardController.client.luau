@@ -97,7 +97,7 @@ local gui = Instance.new("ScreenGui")
 gui.Name = "TradesPegboardGui"
 gui.ResetOnSpawn = false
 gui.IgnoreGuiInset = true
-gui.DisplayOrder = 20
+gui.DisplayOrder = 45 -- UG-4: above Minimap (30) and Phone (32) so HUD pills never draw over the panel
 gui.Enabled = false
 gui.Parent = playerGui
 

@@ -131,6 +131,18 @@ AudioManifest.Footsteps = {
 } :: { [string]: { AudioEntry } }
 
 --------------------------------------------------------------------------------
+-- Toolbelt & Pegboard Foley (MOD-30): short mono one-shots for holding / holstering a
+-- toolbelt tool (keys 1 / 2) and swapping tools at the Starter House pegboard.
+-- SoundId stays "" until each clip is uploaded; playback helpers stay silent until then.
+--------------------------------------------------------------------------------
+AudioManifest.Toolbelt = {
+	Equip = { Name = "Toolbelt Equip", File = "trades_tool_equip.ogg", SoundId = "", Volume = 0.8 },
+	Holster = { Name = "Toolbelt Holster", File = "trades_tool_holster.ogg", SoundId = "", Volume = 0.8 },
+	PegboardSwap = { Name = "Pegboard Tool Swap", File = "trades_pegboard_swap.ogg", SoundId = "", Volume = 0.8 },
+	SpannerClink = { Name = "Spanner Clink", File = "trades_spanner_clink.ogg", SoundId = "", Volume = 0.8 },
+} :: { [string]: AudioEntry }
+
+--------------------------------------------------------------------------------
 -- Safe playback helpers (never error or play placeholder audio when SoundId == "")
 --------------------------------------------------------------------------------
 function AudioManifest.HasSound(entry: AudioEntry?): boolean

@@ -106,6 +106,7 @@ type MessageItem = {
 type PlayerProgress = {
 	ownedTools: { [string]: boolean },
 	equippedTools: { string }, -- MOD-29: toolbelt (tools taken off the Starter House pegboard)
+	heldToolId: string?, -- MOD-30: tool currently held in the right hand (in memory only, never saved)
 	completedTasters: { [string]: boolean }, -- MOD-29: finished apprentice taster jobs
 	beltInitialized: boolean, -- MOD-29: false until the belt has been filled once
 	completedJobs: { [string]: boolean },
@@ -131,6 +132,9 @@ type PlayerProgress = {
 }
 
 local playerState: { [Player]: PlayerProgress } = {}
+
+-- MOD-30: forward declaration; the handheld-tool helpers are defined further down (after the pegboard remotes).
+local holsterHeldTool: (player: Player, st: PlayerProgress) -> ()
 
 local function ensureLeaderstats(player: Player): Folder
 	local ls = player:FindFirstChild("leaderstats")
@@ -303,6 +307,7 @@ local function initPlayer(player: Player): PlayerProgress
 	local st: PlayerProgress = {
 		ownedTools = {},
 		equippedTools = {},
+		heldToolId = nil,
 		completedTasters = {},
 		beltInitialized = false,
 		completedJobs = {},
@@ -373,20 +378,59 @@ local function sanitizeBelt(st: PlayerProgress)
 	st.equippedTools = clean
 end
 
--- First time only (new player or save from before MOD-29): put owned tools on the belt,
--- shop tools first, so existing jobs keep working exactly as before.
+-- True for the 4 free apprentice loan tools that hang on the pegboard.
+local function isLoanTool(toolId: string): boolean
+	return TradeJobsCatalog.GetPegboardTool(toolId) ~= nil
+end
+
+-- First time only (new player or save from before MOD-29): put owned Phone shop tools on
+-- the belt so existing jobs keep working exactly as before.
+-- MOD-30: the free loan tools are NOT auto-placed any more. They used to fill both slots on a
+-- fresh account, so the starter tools bought on the Phone went to the pegboard and the first
+-- Phone mission (Mrs. Patel) was blocked until the player swapped tools at the pegboard.
 local function ensureBeltInitialized(st: PlayerProgress)
 	if st.beltInitialized then
 		sanitizeBelt(st)
 		return
 	end
 	st.equippedTools = {}
-	for _, id in ipairs(allToolIds()) do
-		if st.ownedTools[id] and #st.equippedTools < TradeJobsCatalog.TOOLBELT_SLOTS then
-			table.insert(st.equippedTools, id)
+	for _, t in ipairs(TradeJobsCatalog.Tools) do
+		if st.ownedTools[t.id] and #st.equippedTools < TradeJobsCatalog.TOOLBELT_SLOTS then
+			table.insert(st.equippedTools, t.id)
 		end
 	end
 	st.beltInitialized = true
+end
+
+-- MOD-30 migration for saves written by MOD-29: that version auto-filled a fresh belt with the
+-- first two loan tools (apprentice_tester, site_level). If a returning player's belt is still
+-- exactly that untouched default, clear it so bought starter tools can go straight on the belt.
+-- Any belt the player changed at the pegboard is left alone.
+local function migrateDefaultLoanBelt(st: PlayerProgress)
+	local belt = st.equippedTools
+	if #belt == 2 and belt[1] == "apprentice_tester" and belt[2] == "site_level" then
+		local kept: { string } = {}
+		for _, t in ipairs(TradeJobsCatalog.Tools) do
+			if st.ownedTools[t.id] and #kept < TradeJobsCatalog.TOOLBELT_SLOTS then
+				table.insert(kept, t.id)
+			end
+		end
+		st.equippedTools = kept
+		st.dirty = true
+	end
+end
+
+-- MOD-30: make room on a full belt for a newly bought Phone tool by moving one loan tool
+-- back to the pegboard (loan tools are free and only needed for the pegboard tasters).
+-- Returns true if a slot was freed.
+local function freeSlotByStoringLoanTool(st: PlayerProgress): boolean
+	for i = #st.equippedTools, 1, -1 do
+		if isLoanTool(st.equippedTools[i]) then
+			table.remove(st.equippedTools, i)
+			return true
+		end
+	end
+	return false
 end
 
 local function isOnBelt(st: PlayerProgress, toolId: string): boolean
@@ -407,6 +451,7 @@ local function buildSyncPayload(player: Player, extra: { [string]: any }?): { [s
 		rank = st.rank,
 		ownedTools = st.ownedTools,
 		equippedTools = st.equippedTools, -- MOD-29
+		heldToolId = st.heldToolId or "", -- MOD-30
 		completedTasters = st.completedTasters, -- MOD-29
 		completedJobs = st.completedJobs,
 		jobsCompletedCount = st.jobsCompletedCount,
@@ -560,6 +605,9 @@ local function loadPlayerData(player: Player)
 	-- unless this save was written after MOD-29 (then keep the player's own belt choice).
 	st.beltInitialized = saved.beltInitialized == true
 	ensureBeltInitialized(st)
+	if saved.beltInitialized == true then
+		migrateDefaultLoanBelt(st) -- MOD-30
+	end
 	if type(saved.completedTasters) == "table" then
 		for k, v in pairs(saved.completedTasters) do
 			if type(k) == "string" and v == true and TradeJobsCatalog.GetTaster(k) then
@@ -909,7 +957,11 @@ local function buildJobPanels()
 		local plinth = Instance.new("Part")
 		plinth.Name = "Plinth"
 		plinth.Size = Vector3.new(4.2, 5.2, 2.2)
-		plinth.CFrame = CFrame.new(x, groundY + 1.6, z)
+		-- LG-4 plinth grounding fix: groundY is the road deck (terrain + 1.2), so the old centre
+		-- groundY + 1.6 left the plinth bottom (centre - 2.6) floating at terrain + 0.20.
+		-- Centre groundY + 1.0 puts the bottom at groundY - 1.6 = terrain - 0.4, embedded in the ground.
+		-- The ElectricalPanel box (groundY + 3.2) and its prompt stay at waist/chest height.
+		plinth.CFrame = CFrame.new(x, groundY + 1.0, z)
 		plinth.Color = Color3.fromRGB(168, 128, 102)
 		plinth.Material = Enum.Material.Brick
 		plinth.Anchored = true
@@ -1055,9 +1107,17 @@ BuyToolEvent.OnServerEvent:Connect(function(player: Player, toolId: unknown)
 	-- otherwise it is stored on the Starter House pegboard.
 	ensureBeltInitialized(st)
 	local beltNote = " · stored on your pegboard"
+	-- MOD-30: if the belt is full of loan tools, store one loan tool on the pegboard so the
+	-- bought tool goes on the belt and the Phone missions are never blocked by loan tools.
+	if #st.equippedTools >= TradeJobsCatalog.TOOLBELT_SLOTS then
+		freeSlotByStoringLoanTool(st)
+	end
 	if #st.equippedTools < TradeJobsCatalog.TOOLBELT_SLOTS then
 		table.insert(st.equippedTools, tool.id)
 		beltNote = " · added to your toolbelt"
+	end
+	if st.heldToolId and not isOnBelt(st, st.heldToolId) then
+		holsterHeldTool(player, st) -- MOD-30
 	end
 	st.dirty = true
 	task.spawn(savePlayerData, player, false)
@@ -1355,6 +1415,11 @@ end)
 local function hookPlayer(player: Player)
 	local st = initPlayer(player)
 	player.CharacterAdded:Connect(function(char: Model)
+		-- MOD-30: a respawn starts with empty hands.
+		local curHeld = playerState[player]
+		if curHeld then
+			holsterHeldTool(player, curHeld)
+		end
 		local head = char:WaitForChild("Head", 10)
 		if head and player.Parent == Players then
 			local cur = playerState[player]
@@ -1394,8 +1459,6 @@ for _, p in ipairs(Players:GetPlayers()) do
 	hookPlayer(p)
 end
 
--- MOD-28 loading-screen milestone: remotes + handlers are set up
-Workspace:SetAttribute("TradesRemotesReady", true)
 
 -- MOD-29: Starter House Tool Pegboard, Toolbelt & 4-discipline Apprentice Tasters
 --------------------------------------------------------------------------------
@@ -1411,6 +1474,249 @@ Workspace:SetAttribute("TradesRemotesReady", true)
 --   PegboardAction (client -> server) action: "Equip" | "Unequip" | "CompleteTaster" | "Refresh", id: string?
 local PegboardStateEvent = ensureRemoteEvent(Remotes, "PegboardState")
 local PegboardActionEvent = ensureRemoteEvent(Remotes, "PegboardAction")
+
+--------------------------------------------------------------------------------
+-- MOD-30: Physical handheld tools (keys 1 / 2 on the toolbelt HUD)
+--------------------------------------------------------------------------------
+-- The client HUD (ToolbeltController) fires Remotes/ToolbeltHold with a tool id that is
+-- on the player's 2-slot toolbelt. The server checks it, then welds a small stylised
+-- model of that tool into the character's right hand. Firing the same id again (or nil)
+-- holsters it. Which tool is held is kept in memory only (st.heldToolId) and mirrored to
+-- the Player attribute "TradesHeldTool" so every client script can read it.
+--   ToolbeltHold (client -> server) toolId: string?  (nil / "" / the held id = holster)
+
+local ToolbeltHoldEvent = ensureRemoteEvent(Remotes, "ToolbeltHold")
+
+local HELD_MODEL_NAME = "TradesHeldTool"
+
+-- Muted, premium colours shared by the handheld models.
+local STEEL = Color3.fromRGB(176, 182, 190)
+local DARK = Color3.fromRGB(34, 37, 43)
+local RUBBER = Color3.fromRGB(52, 56, 64)
+local YELLOW = Color3.fromRGB(232, 184, 52)
+local RED = Color3.fromRGB(176, 52, 46)
+local BLUE = Color3.fromRGB(46, 92, 160)
+local SCREEN = Color3.fromRGB(150, 196, 170)
+
+-- Creates one part of a handheld tool and welds it to the Handle at a local offset.
+local function toolPart(model: Model, handle: BasePart, name: string, size: Vector3, offset: CFrame, col: Color3, mat: Enum.Material, shape: Enum.PartType?): BasePart
+	local p = Instance.new("Part")
+	p.Name = name
+	p.Size = size
+	p.Color = col
+	p.Material = mat
+	if shape then
+		p.Shape = shape
+	end
+	p.Anchored = false
+	p.CanCollide = false
+	p.CanTouch = false
+	p.CanQuery = false
+	p.Massless = true
+	p.CastShadow = false
+	p.TopSurface = Enum.SurfaceType.Smooth
+	p.BottomSurface = Enum.SurfaceType.Smooth
+	p.CFrame = handle.CFrame * offset
+	p.Parent = model
+	if p ~= handle then
+		local weld = Instance.new("WeldConstraint")
+		weld.Part0 = handle
+		weld.Part1 = p
+		weld.Parent = p
+	end
+	return p
+end
+
+-- Cylinder helper: Roblox cylinders lie along X, so rotate them to stand along Y (the tool's length).
+local function upright(offset: CFrame): CFrame
+	return offset * CFrame.Angles(0, 0, math.rad(90))
+end
+
+-- Builds a crisp, restrained multi-part model for any known tool id.
+-- The Handle is the grip: it sits in the palm, and the tool extends up (+Y) from it.
+local function buildHandheldToolModel(toolId: string): Model
+	local model = Instance.new("Model")
+	model.Name = HELD_MODEL_NAME
+	model:SetAttribute("ToolId", toolId)
+
+	local handle = Instance.new("Part")
+	handle.Name = "Handle"
+	handle.Size = Vector3.new(0.26, 0.7, 0.26)
+	handle.Color = RUBBER
+	handle.Material = Enum.Material.SmoothPlastic
+	handle.Anchored = false
+	handle.CanCollide = false
+	handle.CanTouch = false
+	handle.CanQuery = false
+	handle.Massless = true
+	handle.CastShadow = false
+	handle.CFrame = CFrame.new()
+	handle.Parent = model
+	model.PrimaryPart = handle
+
+	local function part(name: string, size: Vector3, offset: CFrame, col: Color3, mat: Enum.Material, shape: Enum.PartType?)
+		return toolPart(model, handle, name, size, offset, col, mat, shape)
+	end
+
+	if toolId == "voltage_tester" or toolId == "apprentice_tester" then
+		-- Two-pole tester: dark body with a small screen, probe tip, and a lead to the second probe.
+		local body = if toolId == "voltage_tester" then YELLOW else BLUE
+		handle.Color = DARK
+		part("Body", Vector3.new(0.34, 0.9, 0.22), CFrame.new(0, 0.75, 0), body, Enum.Material.SmoothPlastic)
+		part("Display", Vector3.new(0.2, 0.34, 0.04), CFrame.new(0, 0.82, -0.11), SCREEN, Enum.Material.Neon)
+		part("Probe", Vector3.new(0.5, 0.06, 0.06), upright(CFrame.new(0, 1.45, 0)), STEEL, Enum.Material.Metal, Enum.PartType.Cylinder)
+		part("SecondProbe", Vector3.new(0.36, 0.9, 0.2), CFrame.new(0.42, 0.55, 0), DARK, Enum.Material.SmoothPlastic)
+		part("Lead", Vector3.new(0.36, 0.06, 0.06), CFrame.new(0.24, 0.2, 0), RED, Enum.Material.SmoothPlastic)
+	elseif toolId == "insulated_screwdrivers" then
+		-- VDE screwdriver: red/yellow insulated grip, steel shaft, flat tip.
+		handle.Color = RED
+		part("GripCap", Vector3.new(0.3, 0.16, 0.3), CFrame.new(0, -0.3, 0), YELLOW, Enum.Material.SmoothPlastic)
+		part("Shaft", Vector3.new(0.95, 0.07, 0.07), upright(CFrame.new(0, 1.15, 0)), STEEL, Enum.Material.Metal, Enum.PartType.Cylinder)
+		part("Tip", Vector3.new(0.12, 0.16, 0.03), CFrame.new(0, 1.68, 0), STEEL, Enum.Material.Metal)
+	elseif toolId == "wire_stripper" then
+		-- Stripper / crimper: two dipped handles opening into steel jaws.
+		handle.Color = RED
+		part("GripRight", Vector3.new(0.16, 0.8, 0.18), CFrame.new(0.14, 0.02, 0) * CFrame.Angles(0, 0, math.rad(-8)), BLUE, Enum.Material.SmoothPlastic)
+		part("Pivot", Vector3.new(0.1, 0.22, 0.22), CFrame.new(0.07, 0.5, 0) * CFrame.Angles(0, math.rad(90), 0), STEEL, Enum.Material.Metal, Enum.PartType.Cylinder)
+		part("JawLeft", Vector3.new(0.12, 0.55, 0.16), CFrame.new(0.0, 0.85, 0) * CFrame.Angles(0, 0, math.rad(6)), STEEL, Enum.Material.Metal)
+		part("JawRight", Vector3.new(0.12, 0.55, 0.16), CFrame.new(0.16, 0.85, 0) * CFrame.Angles(0, 0, math.rad(-6)), STEEL, Enum.Material.Metal)
+	elseif toolId == "digital_multimeter" then
+		-- Multimeter: chunky dark case, pale LCD, rotary dial, held upright.
+		handle.Size = Vector3.new(0.62, 1.05, 0.26)
+		handle.Color = DARK
+		part("CaseEdge", Vector3.new(0.7, 1.12, 0.18), CFrame.new(0, 0, 0.05), YELLOW, Enum.Material.SmoothPlastic)
+		part("LCD", Vector3.new(0.46, 0.26, 0.03), CFrame.new(0, 0.3, -0.14), SCREEN, Enum.Material.Neon)
+		part("Dial", Vector3.new(0.08, 0.26, 0.26), CFrame.new(0, -0.12, -0.15) * CFrame.Angles(0, math.rad(90), 0), RUBBER, Enum.Material.SmoothPlastic, Enum.PartType.Cylinder)
+	elseif toolId == "site_level" then
+		-- Box level: long yellow body with one green vial, plus a small tape measure at the grip.
+		handle.Size = Vector3.new(0.22, 0.3, 0.22)
+		part("LevelBody", Vector3.new(0.2, 2.2, 0.42), CFrame.new(0, 1.0, 0), YELLOW, Enum.Material.SmoothPlastic)
+		part("Vial", Vector3.new(0.1, 0.3, 0.12), CFrame.new(0, 1.0, -0.2), SCREEN, Enum.Material.Glass)
+		part("EndCapTop", Vector3.new(0.22, 0.08, 0.44), CFrame.new(0, 2.1, 0), DARK, Enum.Material.SmoothPlastic)
+		part("Tape", Vector3.new(0.2, 0.42, 0.42), CFrame.new(0.28, -0.05, 0), DARK, Enum.Material.SmoothPlastic)
+	elseif toolId == "manifold_gauge" then
+		-- Manifold gauge set: blue bar with two round gauges (blue low side, red high side) and hose stubs.
+		handle.Size = Vector3.new(0.24, 0.5, 0.24)
+		part("Manifold", Vector3.new(1.1, 0.22, 0.26), CFrame.new(0, 0.45, 0), BLUE, Enum.Material.Metal)
+		part("GaugeLow", Vector3.new(0.1, 0.56, 0.56), CFrame.new(-0.32, 0.86, 0) * CFrame.Angles(0, math.rad(90), 0), BLUE, Enum.Material.SmoothPlastic, Enum.PartType.Cylinder)
+		part("GaugeHigh", Vector3.new(0.1, 0.56, 0.56), CFrame.new(0.32, 0.86, 0) * CFrame.Angles(0, math.rad(90), 0), RED, Enum.Material.SmoothPlastic, Enum.PartType.Cylinder)
+		part("FaceLow", Vector3.new(0.03, 0.42, 0.42), CFrame.new(-0.32, 0.86, -0.06) * CFrame.Angles(0, math.rad(90), 0), Color3.fromRGB(236, 238, 240), Enum.Material.SmoothPlastic, Enum.PartType.Cylinder)
+		part("FaceHigh", Vector3.new(0.03, 0.42, 0.42), CFrame.new(0.32, 0.86, -0.06) * CFrame.Angles(0, math.rad(90), 0), Color3.fromRGB(236, 238, 240), Enum.Material.SmoothPlastic, Enum.PartType.Cylinder)
+		part("Hose", Vector3.new(0.5, 0.08, 0.08), upright(CFrame.new(0, 0.05, 0.1)), YELLOW, Enum.Material.SmoothPlastic, Enum.PartType.Cylinder)
+	elseif toolId == "pipe_wrench" then
+		-- Stillson pipe wrench: red handle, steel shank, fixed and hook jaws at the top.
+		handle.Color = RED
+		part("Shank", Vector3.new(0.16, 1.1, 0.22), CFrame.new(0, 0.85, 0), STEEL, Enum.Material.Metal)
+		part("Adjuster", Vector3.new(0.24, 0.18, 0.26), CFrame.new(0, 1.05, 0), DARK, Enum.Material.Metal)
+		part("FixedJaw", Vector3.new(0.5, 0.18, 0.22), CFrame.new(0.12, 1.45, 0), STEEL, Enum.Material.Metal)
+		part("HookJaw", Vector3.new(0.18, 0.42, 0.22), CFrame.new(-0.16, 1.62, 0), STEEL, Enum.Material.Metal)
+	else
+		-- Clean generic fallback for any other / future tool id: steel shaft with a dark collar.
+		part("Collar", Vector3.new(0.3, 0.1, 0.3), CFrame.new(0, 0.38, 0), STEEL, Enum.Material.Metal)
+		part("Shaft", Vector3.new(0.8, 0.12, 0.12), upright(CFrame.new(0, 0.82, 0)), STEEL, Enum.Material.Metal, Enum.PartType.Cylinder)
+		part("Head", Vector3.new(0.42, 0.2, 0.2), CFrame.new(0, 1.28, 0), DARK, Enum.Material.Metal)
+	end
+	return model
+end
+
+-- Removes the held-tool model from the character (if any).
+local function destroyHeldToolModel(player: Player)
+	local char = player.Character
+	if not char then
+		return
+	end
+	for _, child in ipairs(char:GetChildren()) do
+		if child.Name == HELD_MODEL_NAME then
+			child:Destroy()
+		end
+	end
+end
+
+-- Holster: drop the model, forget the held id, clear the attribute.
+holsterHeldTool = function(player: Player, st: PlayerProgress)
+	destroyHeldToolModel(player)
+	st.heldToolId = nil
+	player:SetAttribute("TradesHeldTool", "")
+end
+
+-- Welds the tool model into the right hand (R15 "RightHand", R6 "Right Arm").
+-- Returns true if the model was attached.
+local function attachHeldTool(player: Player, toolId: string): boolean
+	local char = player.Character
+	local hum = if char then char:FindFirstChildOfClass("Humanoid") else nil
+	if not char or not hum or hum.Health <= 0 then
+		return false
+	end
+	local isR15 = hum.RigType == Enum.HumanoidRigType.R15
+	local hand = char:FindFirstChild(if isR15 then "RightHand" else "Right Arm")
+	if not hand or not hand:IsA("BasePart") then
+		return false
+	end
+
+	destroyHeldToolModel(player)
+	local model = buildHandheldToolModel(toolId)
+	local handle = model.PrimaryPart :: BasePart
+
+	-- Grip: the palm point. R15 hands expose a RightGripAttachment; otherwise use the
+	-- classic tool grip (bottom of the R6 arm / lower part of the R15 hand).
+	local grip = hand:FindFirstChild("RightGripAttachment")
+	local palm: CFrame
+	if grip and grip:IsA("Attachment") then
+		palm = grip.CFrame
+	elseif isR15 then
+		palm = CFrame.new(0, -hand.Size.Y / 2 + 0.1, 0)
+	else
+		palm = CFrame.new(0, -1, 0)
+	end
+	-- Turn the grip so the tool's +Y (its length) points forward out of the fist,
+	-- tilted slightly up, like holding a screwdriver ready to work.
+	local hold = palm * CFrame.Angles(math.rad(-80), 0, 0)
+
+	local motor = Instance.new("Motor6D")
+	motor.Name = "TradesToolGrip"
+	motor.Part0 = hand
+	motor.Part1 = handle
+	motor.C0 = hold
+	motor.C1 = CFrame.new()
+	motor.Parent = handle
+
+	model.Parent = char
+	return true
+end
+
+local toolbeltHoldLast: { [Player]: number } = {}
+
+ToolbeltHoldEvent.OnServerEvent:Connect(function(player: Player, toolId: unknown)
+	local now = os.clock()
+	if toolbeltHoldLast[player] and now - toolbeltHoldLast[player] < 0.12 then
+		return
+	end
+	toolbeltHoldLast[player] = now
+
+	local st = initPlayer(player)
+	if toolId ~= nil and typeof(toolId) ~= "string" then
+		return
+	end
+
+	-- Holster request: nil, empty string, or pressing the key of the tool already in hand.
+	if toolId == nil or toolId == "" or toolId == st.heldToolId then
+		holsterHeldTool(player, st)
+		return
+	end
+
+	-- Only tools currently on the toolbelt can be held.
+	if not isOnBelt(st, toolId) then
+		return
+	end
+	if attachHeldTool(player, toolId) then
+		st.heldToolId = toolId
+		player:SetAttribute("TradesHeldTool", toolId)
+	end
+end)
+
+-- MOD-28 loading-screen milestone: set only after EVERY remote exists, including the
+-- MOD-29 pegboard remotes and the MOD-30 ToolbeltHold remote (clients WaitForChild them).
+Workspace:SetAttribute("TradesRemotesReady", true)
 
 local PEG_HOUSE_X, PEG_HOUSE_Z = -46, 54
 local PEG_LOCAL_X = -12.62 -- inside face of the back wall is local x = -12.8
@@ -1569,6 +1875,7 @@ sendPegboard = function(player: Player, action: string, extra: { [string]: any }
 		completedTasters = st.completedTasters,
 		ownedTools = st.ownedTools,
 		beltSlots = TradeJobsCatalog.TOOLBELT_SLOTS,
+		heldToolId = st.heldToolId or "", -- MOD-30
 	}
 	if extra then
 		for k, v in pairs(extra) do
@@ -1613,6 +1920,9 @@ PegboardActionEvent.OnServerEvent:Connect(function(player: Player, action: unkno
 			if slot then
 				table.remove(st.equippedTools, slot)
 				st.dirty = true
+				if st.heldToolId == id then
+					holsterHeldTool(player, st) -- MOD-30: can't keep holding a tool that left the belt
+				end
 				pushState(player, nil)
 				sendPegboard(player, "Update", { toast = toolName .. " stored on the pegboard.", toastTone = "green" })
 			else
@@ -1695,6 +2005,7 @@ end)
 
 Players.PlayerRemoving:Connect(function(player: Player)
 	pegboardLastAction[player] = nil
+	toolbeltHoldLast[player] = nil -- MOD-30
 end)
 
 task.spawn(buildPegboard)

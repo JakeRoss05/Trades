@@ -5,6 +5,10 @@
 -- soft sun-accurate shadows, warm-neutral (never cold blue-black) shadow fill, soft warm-charcoal
 -- procedural contact AO, and painterly coastal aerial perspective that keeps Roblox's crisp blocky
 -- silhouettes and lively colours.
+--
+-- UK WEATHER POLISH: overcast / drizzle / heavy rain stay crisp and readable (lifted
+-- cool-silver ambient fill, clean saturation), golden hour is warm but never blown out,
+-- and night keeps a readable moonlit slate-blue fill while streetlamps fade in/out smoothly.
 
 export type State = {
 	ClockTime: number,
@@ -67,6 +71,9 @@ AtmosphereConfig.Lighting = {
 	ShadowSoftness = 0.37, -- soft shadows (Jake: 0.34-0.40), still cast strictly from the sun
 }
 
+-- Reference looks for each weather (documentation / future use). The running game builds
+-- weather from the day/night keyframes + AtmosphereConfig.WeatherMods below, so tune
+-- WeatherMods to change how overcast, drizzle and rain look in play.
 AtmosphereConfig.Presets = {
 	ClearGoldenHour = {
 		ClockTime = 15.5,
@@ -111,12 +118,13 @@ AtmosphereConfig.Presets = {
 		Wetness = 0,
 	} :: State,
 
+	-- UK overcast: soft, cool-silver light, lifted fill so roads and buildings stay crisp
 	BreezyOvercast = {
 		ClockTime = 14.6,
-		Brightness = 2.2,
-		Exposure = 0.08,
-		Ambient = rgb(118, 114, 108),
-		OutdoorAmbient = rgb(150, 146, 140),
+		Brightness = 2.35,
+		Exposure = 0.1,
+		Ambient = rgb(124, 127, 132),
+		OutdoorAmbient = rgb(158, 161, 166),
 		ColorShiftTop = rgb(250, 244, 234),
 		ColorShiftBottom = rgb(80, 76, 72),
 		DiffuseScale = 0.85,
@@ -136,9 +144,9 @@ AtmosphereConfig.Presets = {
 		WindSpeed = 16,
 
 		CCBrightness = 0.0,
-		CCContrast = 0.04,
-		CCSaturation = 0.02,
-		CCTint = rgb(252, 250, 246),
+		CCContrast = 0.06,
+		CCSaturation = 0.04,
+		CCTint = rgb(250, 251, 252),
 
 		BloomIntensity = 0.14,
 		BloomSize = 20,
@@ -197,12 +205,13 @@ AtmosphereConfig.Presets = {
 		Wetness = 0.15,
 	} :: State,
 
+	-- UK drizzle: gentle crisp rain, subtle wet sheen (not chrome), still readable
 	LightDrizzle = {
 		ClockTime = 15.0,
-		Brightness = 2.1,
-		Exposure = 0.06,
-		Ambient = rgb(112, 109, 104),
-		OutdoorAmbient = rgb(142, 139, 134),
+		Brightness = 2.25,
+		Exposure = 0.08,
+		Ambient = rgb(119, 122, 127),
+		OutdoorAmbient = rgb(150, 153, 158),
 		ColorShiftTop = rgb(246, 242, 236),
 		ColorShiftBottom = rgb(76, 73, 70),
 		DiffuseScale = 0.82,
@@ -222,9 +231,9 @@ AtmosphereConfig.Presets = {
 		WindSpeed = 14,
 
 		CCBrightness = 0.0,
-		CCContrast = 0.05,
-		CCSaturation = 0.03,
-		CCTint = rgb(248, 249, 250),
+		CCContrast = 0.06,
+		CCSaturation = 0.04,
+		CCTint = rgb(248, 250, 252),
 
 		BloomIntensity = 0.16,
 		BloomSize = 20,
@@ -235,17 +244,18 @@ AtmosphereConfig.Presets = {
 
 		DofFarIntensity = 0.06,
 
-		Rain = 0.4,
+		Rain = 0.45,
 		Mist = 0.25,
-		Wetness = 0.6,
+		Wetness = 0.45,
 	} :: State,
 
+	-- Heavy rain: moody and rain-swept, but visibility is never crushed
 	HeavyRain = {
 		ClockTime = 15.3,
-		Brightness = 1.8,
-		Exposure = 0.04,
-		Ambient = rgb(100, 98, 95),
-		OutdoorAmbient = rgb(126, 124, 121),
+		Brightness = 2.0,
+		Exposure = 0.07,
+		Ambient = rgb(110, 113, 118),
+		OutdoorAmbient = rgb(138, 141, 146),
 		ColorShiftTop = rgb(238, 238, 238),
 		ColorShiftBottom = rgb(68, 66, 64),
 		DiffuseScale = 0.8,
@@ -264,10 +274,10 @@ AtmosphereConfig.Presets = {
 		CloudColor = rgb(188, 190, 194),
 		WindSpeed = 28,
 
-		CCBrightness = -0.01,
-		CCContrast = 0.07,
-		CCSaturation = -0.02,
-		CCTint = rgb(244, 246, 248),
+		CCBrightness = 0.0,
+		CCContrast = 0.06,
+		CCSaturation = 0.02,
+		CCTint = rgb(245, 247, 250),
 
 		BloomIntensity = 0.18,
 		BloomSize = 22,
@@ -280,7 +290,7 @@ AtmosphereConfig.Presets = {
 
 		Rain = 1,
 		Mist = 0.35,
-		Wetness = 1,
+		Wetness = 0.85,
 	} :: State,
 } :: { [string]: State }
 
@@ -418,15 +428,15 @@ AtmosphereConfig.TimeKeyframes = {
 	}),
 	-- Golden-hour sunset (16:00-18:45): rich amber-gold sun, warm horizon glare
 	kf(17.6, {
-		Brightness = 2.55, Exposure = 0.06,
+		Brightness = 2.55, Exposure = 0.04,
 		Ambient = rgb(108, 96, 86), OutdoorAmbient = rgb(146, 128, 110),
 		ColorShiftTop = rgb(255, 214, 160), ColorShiftBottom = rgb(82, 64, 52),
 		DiffuseScale = 0.7, SpecularScale = 0.8, ShadowSoftness = 0.38,
 		AtmoDensity = 0.3, AtmoOffset = 0.12, AtmoColor = rgb(222, 200, 184), AtmoDecay = rgb(240, 170, 110),
-		AtmoGlare = 0.6, AtmoHaze = 1.8,
+		AtmoGlare = 0.48, AtmoHaze = 1.8,
 		CloudCover = 0.44, CloudDensity = 0.56, CloudColor = rgb(255, 222, 186),
 		CCBrightness = 0.0, CCContrast = 0.09, CCSaturation = 0.1, CCTint = rgb(255, 240, 220),
-		BloomIntensity = 0.26, BloomSize = 24, BloomThreshold = 2.0,
+		BloomIntensity = 0.24, BloomSize = 24, BloomThreshold = 2.15,
 		SunRaysIntensity = 0.08, SunRaysSpread = 0.9, DofFarIntensity = 0.07,
 		AOStrength = 0.95,
 	}),
@@ -493,13 +503,115 @@ AtmosphereConfig.AO = {
 
 -- Distance-pooled dusk/night streetlamp glow
 AtmosphereConfig.Lamps = {
-	PoolRadius = 220,
-	MaxLights = 18,
-	ShadowBudget = 2, -- nearest lamps allowed to cast shadows at night
-	Range = 30,
-	Brightness = 1.6,
-	Color = rgb(255, 214, 160),
+	PoolRadius = 220, -- studs around the camera in which lamps can be lit
+	MaxLights = 18, -- size of the reusable PointLight pool
+	ShadowBudget = 2, -- nearest lamps allowed to cast shadows at night (RTX 2060 budget, keep <= 2)
+	Range = 34,
+	Brightness = 2.0,
+	Color = rgb(255, 206, 146), -- warm sodium / warm-LED tone
+	-- Distance fade: a lamp is full strength inside FadeStart x (pool edge) and fades
+	-- smoothly to zero at the pool edge, so lights never pop on/off as you drive past.
+	FadeStart = 0.7,
+	FadeRate = 7, -- temporal smoothing rate of each pooled light's fade (per second)
 }
+
+-- Wet-road sheen (client-side asphalt only). Reflectance stays modest so wet tarmac
+-- reads as damp, never like chrome.
+AtmosphereConfig.WetRoads = {
+	MaxReflectance = 0.15, -- reflectance of fully wet asphalt (HeavyRain)
+	Darken = 0.22, -- how much fully wet asphalt darkens (0..1)
+	UpdateEpsilon = 0.004, -- skip rewrites when wetness changed less than this
+}
+
+-- Rain streak look (camera-following emitter)
+AtmosphereConfig.RainFX = {
+	MaxRate = 900, -- particles/second at Rain = 1
+	DrizzleTransparency = 0.3, -- streak transparency at light rain (crisp, visible drops)
+	HeavyTransparency = 0.22, -- streak transparency at full rain
+}
+
+-- Weather modifiers applied ON TOP of the time-of-day keyframe (this is what the game uses).
+-- Multipliers (Mul) scale the keyframe value, Add values are added, Mix values (0..1) blend
+-- toward the given colour. Because they are relative, weather also works at night.
+--   AmbientMul / AmbientTintMix / AmbientTint : lifted cool-silver fill for UK grey skies
+--   SaturationAdd / ContrastAdd               : keep blocky colours clean (never grey sludge)
+export type WeatherMod = {
+	BrightnessMul: number,
+	ExposureAdd: number,
+	AmbientMul: number,
+	AmbientTintMix: number,
+	AmbientTint: Color3,
+	ShadowSoftnessAdd: number,
+	SpecularMul: number,
+	DiffuseAdd: number,
+	DensityAdd: number,
+	HazeAdd: number,
+	GlareMul: number,
+	AtmoMix: number,
+	AtmoColor: Color3,
+	AtmoDecay: Color3,
+	CloudCover: number,
+	CloudBlend: number,
+	CloudDensity: number,
+	CloudTintMix: number,
+	CloudTint: Color3,
+	SaturationAdd: number,
+	ContrastAdd: number,
+	SunRaysMul: number,
+	BloomMul: number,
+	DofAdd: number,
+	WindSpeed: number,
+	Rain: number,
+	Mist: number,
+	Wetness: number,
+	AOMul: number,
+}
+
+AtmosphereConfig.WeatherMods = {
+	ClearGoldenHour = {
+		BrightnessMul = 1, ExposureAdd = 0, AmbientMul = 1, AmbientTintMix = 0, AmbientTint = rgb(170, 176, 184),
+		ShadowSoftnessAdd = 0, SpecularMul = 1, DiffuseAdd = 0,
+		DensityAdd = 0, HazeAdd = 0, GlareMul = 1, AtmoMix = 0, AtmoColor = rgb(206, 213, 224), AtmoDecay = rgb(214, 188, 156),
+		CloudCover = 0.42, CloudBlend = 0, CloudDensity = 0.55, CloudTintMix = 0, CloudTint = rgb(255, 250, 242),
+		SaturationAdd = 0, ContrastAdd = 0, SunRaysMul = 1, BloomMul = 1, DofAdd = 0,
+		WindSpeed = 4, Rain = 0, Mist = 0, Wetness = 0, AOMul = 1,
+	},
+	-- UK overcast: slightly dimmer sun, lifted cool-silver fill, soft shadows, clean colours
+	BreezyOvercast = {
+		BrightnessMul = 0.86, ExposureAdd = 0.05, AmbientMul = 1.14, AmbientTintMix = 0.22, AmbientTint = rgb(172, 178, 186),
+		ShadowSoftnessAdd = 0.22, SpecularMul = 0.75, DiffuseAdd = 0.1,
+		DensityAdd = 0.05, HazeAdd = 0.3, GlareMul = 0.2, AtmoMix = 0.6, AtmoColor = rgb(206, 210, 216), AtmoDecay = rgb(180, 184, 192),
+		CloudCover = 0.78, CloudBlend = 1, CloudDensity = 0.62, CloudTintMix = 0.6, CloudTint = rgb(236, 237, 238),
+		SaturationAdd = -0.02, ContrastAdd = -0.01, SunRaysMul = 0.2, BloomMul = 0.75, DofAdd = 0,
+		WindSpeed = 16, Rain = 0, Mist = 0, Wetness = 0.1, AOMul = 0.7,
+	},
+	CoastalMist = {
+		BrightnessMul = 0.85, ExposureAdd = 0.03, AmbientMul = 1.12, AmbientTintMix = 0.1, AmbientTint = rgb(190, 192, 194),
+		ShadowSoftnessAdd = 0.18, SpecularMul = 0.8, DiffuseAdd = 0.1,
+		DensityAdd = 0.15, HazeAdd = 1.1, GlareMul = 0.6, AtmoMix = 0.7, AtmoColor = rgb(214, 216, 218), AtmoDecay = rgb(196, 194, 190),
+		CloudCover = 0.6, CloudBlend = 0.8, CloudDensity = 0.5, CloudTintMix = 0.5, CloudTint = rgb(244, 242, 238),
+		SaturationAdd = -0.06, ContrastAdd = -0.05, SunRaysMul = 0.6, BloomMul = 1, DofAdd = 0.03,
+		WindSpeed = 5, Rain = 0, Mist = 1, Wetness = 0.15, AOMul = 0.7,
+	},
+	-- UK drizzle: gentle crisp rain, damp (not mirror) roads, readable cool-silver light
+	LightDrizzle = {
+		BrightnessMul = 0.82, ExposureAdd = 0.04, AmbientMul = 1.12, AmbientTintMix = 0.24, AmbientTint = rgb(166, 173, 183),
+		ShadowSoftnessAdd = 0.24, SpecularMul = 1.0, DiffuseAdd = 0.08,
+		DensityAdd = 0.08, HazeAdd = 0.45, GlareMul = 0.15, AtmoMix = 0.7, AtmoColor = rgb(198, 204, 212), AtmoDecay = rgb(168, 174, 184),
+		CloudCover = 0.85, CloudBlend = 1, CloudDensity = 0.66, CloudTintMix = 0.7, CloudTint = rgb(224, 225, 227),
+		SaturationAdd = -0.015, ContrastAdd = 0, SunRaysMul = 0, BloomMul = 0.85, DofAdd = 0,
+		WindSpeed = 14, Rain = 0.45, Mist = 0.25, Wetness = 0.45, AOMul = 0.65,
+	},
+	-- Heavy rain: moody, rain-swept and darker, but fill stays lifted so the road ahead reads
+	HeavyRain = {
+		BrightnessMul = 0.74, ExposureAdd = 0.04, AmbientMul = 1.08, AmbientTintMix = 0.26, AmbientTint = rgb(158, 165, 176),
+		ShadowSoftnessAdd = 0.32, SpecularMul = 1.1, DiffuseAdd = 0.06,
+		DensityAdd = 0.15, HazeAdd = 0.85, GlareMul = 0, AtmoMix = 0.85, AtmoColor = rgb(178, 184, 192), AtmoDecay = rgb(144, 150, 160),
+		CloudCover = 0.96, CloudBlend = 1, CloudDensity = 0.78, CloudTintMix = 0.85, CloudTint = rgb(190, 192, 196),
+		SaturationAdd = -0.03, ContrastAdd = 0, SunRaysMul = 0, BloomMul = 0.9, DofAdd = 0.01,
+		WindSpeed = 28, Rain = 1, Mist = 0.35, Wetness = 0.85, AOMul = 0.55,
+	},
+} :: { [string]: WeatherMod }
 
 -- Non-conflicting debug keys (existing binds: Space, Enter, Esc, M, N, Backspace, K, F, G, H, R, V, J, Alt, Shift, WASD)
 AtmosphereConfig.DebugKeys = {

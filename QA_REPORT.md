@@ -6,17 +6,17 @@
 
 | Snapshot | Value |
 |---|---|
-| Report written | Mon 21 Dec 2026, 20:37 GMT (Europe/London) |
+| Report written | Sun 27 Dec 2026, ~23:20 GMT (Europe/London) — MOD-30 audit |
 | Repo (local) | `/workspace/roblox-electrician-sim/` |
 | GitHub remote | `https://github.com/JakeRoss05/Trades.git` |
-| Branch / HEAD | `main` @ `581a30c` — *QA-verified urgent patch: camera look fallback, pedestrian hair fix, and first-login circuit board tutorial* (02:45 GMT). `main` is level with `origin/main`. |
-| Uncommitted work | 9 modified files (MOD-28 + LG-3), **not pushed**: `Trades-Starter.rbxlx`, `src/client/IntroController.client.luau`, `src/client/MinimapController.client.luau`, `src/client/PhoneController.client.luau`, `src/server/CityBuilder.server.luau`, `src/server/PedestrianService.server.luau`, `src/server/TradeBoardService.server.luau`, `src/server/TrafficService.server.luau`, `src/server/TutorialService.server.luau` (+1,503 / −122 lines vs `581a30c`) |
-| Place file | `/workspace/Trades-Starter.rbxlx` — **938,791 bytes**, modified **19:20:48 GMT** (26 Dec 2026). Byte-identical to the repo copy `/workspace/roblox-electrician-sim/Trades-Starter.rbxlx`. |
-| Place file state | Valid Roblox XML, `Workspace.StreamingEnabled = false`, Baseplate at **Y = −22**, 29 scripts (adds `PegboardController`) |
-| **Current verdict** | **SHIP — `MOD-29` PASS** (pegboard, 2-slot toolbelt, 4 apprentice tasters). Place **938,791 bytes**, 19:20:48 GMT, 29/29 scripts synced & compiling. `CityBuilder.server.luau` md5 `d11d6dd75e432399f376c001fc0cf5c6`. Prior `MOD-28` + `LG-3` remain intact. |
+| Branch / HEAD | `main` @ `3a8bb51` — *Docs: update README script guide and study reading order for MOD-29*. `main` is level with `origin/main`. |
+| Uncommitted work | MOD-30 + specialist integration, **not pushed**: modified `README.md`, `Trades-Starter.rbxlx`, `AtmosphereController`, `PegboardController`, `PhoneController`, `TutorialController`, `TradeBoardService`, `AtmosphereConfig`, `AudioManifest`, `TradeJobsCatalog`; untracked `src/client/ToolbeltController.client.luau`, `assets/3d/tools/`, 4 new `.ogg`, `docs/`. |
+| Place file | `/workspace/Trades-Starter.rbxlx` — **977,466 bytes**, md5 `ed9bc851a7de23486a510adf71a9b67b`, modified **23:12:26 GMT** (27 Dec 2026). Byte-identical to `/workspace/roblox-electrician-sim/Trades-Starter.rbxlx`. |
+| Place file state | Valid Roblox XML, `Workspace.StreamingEnabled = false`, Baseplate at **Y = −22**, 30 scripts (adds `ToolbeltController`) |
+| **Current verdict** | **SHIP — `MOD-30` + specialist integration PASS** (toolbelt HUD + handheld tools, first-login Phone loop fix, UI Guy 8 UX fixes, Layout Guy LG-4 job sites + plinth grounding, Atmosphere Guy UK lighting/weather, Sound/3D assets + docs). Place **977,466 bytes**, md5 `ed9bc851a7de23486a510adf71a9b67b`, 30/30 scripts synced & compiling. `CityBuilder.server.luau` md5 `d11d6dd75e432399f376c001fc0cf5c6`, `MapCatalog.luau` unchanged. **Live Roblox Studio playtest still pending Jake's Windows PC** (this box runs Linux and cannot run Studio). |
 
-### ✅ Sync & compile verified (20:36 GMT)
-All **28/28** `.luau` scripts in `src/` match their embedded copies in both `/workspace/Trades-Starter.rbxlx` and `/workspace/roblox-electrician-sim/Trades-Starter.rbxlx` byte-for-byte, and all 28 compile cleanly with `/tmp/lune/lune` (`0` errors).
+### ✅ Sync & compile verified (27 Dec 2026, MOD-30 audit)
+All **30/30** `.luau` scripts in `src/` match their embedded copies in both place files byte-for-byte, and all 30 compile cleanly with `/workspace/mod30/tools/luau-compile --binary` (0 errors). Lune was not present on the box for this audit.
 
 ---
 
@@ -84,7 +84,30 @@ Headless geometry checks (CityBuilder built under Lune, parts dumped to CSV, the
 
 ---
 
-## 2. Current Build Status — SHIP (`MOD-29`)
+## 2. Current Build Status — SHIP (`MOD-30` + specialist integration)
+
+### 2.0a MOD-30 unified overnight build — PASS (27 Dec 2026, 23:12 GMT build)
+- Both place files byte-identical: **977,466 bytes**, md5 `ed9bc851a7de23486a510adf71a9b67b`, mtime **23:12:26 GMT**, valid XML, `StreamingEnabled = false`, Baseplate Y −22.
+- **30/30** scripts synced byte-for-byte and compiling. New: `StarterPlayer.StarterPlayerScripts.Client.ToolbeltController` (353 lines).
+- Protected: `CityBuilder.server.luau` md5 `d11d6dd75e432399f376c001fc0cf5c6`; `MapCatalog.luau` md5 `fd5b3d1c51c5f63dc2f252a4584c29e0` = HEAD.
+- **MOD-30 toolbelt:** `ToolbeltController` bottom-centre frosted 2-slot dock, keys 1/2 + click, `ResetOnSpawn = false`, `Modal = false`, gated on `TradesIntroOpen == false and TradesIntroSeen == true`, hidden while `Humanoid.SeatPart ~= nil` (re-hooked on `CharacterAdded`) and while `UIOverlayOpen`. Syncs from `SyncPlayerState`, `PegboardState`, `TradesHeldTool`.
+- `ToolbeltHold` remote created at `TradeBoardService.server.luau:1488`, before `TradesRemotesReady` at `:1719`. 0.12 s rate limit, belt-membership check (belt is sanitised to owned tools). `buildHandheldToolModel` has a dedicated model for all 4 shop tools + 4 loan tools. Parts `Anchored = false`, `CanCollide = false`, `Massless = true`; `Motor6D` to `RightHand` / `Right Arm`. Holsters on toggle, pegboard unequip, purchase displacement, respawn.
+- **First-login loop (code trace):** fresh account £650, belt empty (loan tools no longer auto-fill, `:391–403`). Buying Mrs. Patel's voltage tester (£120) + insulated screwdrivers (£95) puts both on the belt; a full belt of loan tools frees a slot by storing a loan tool (`:1111–1117`). Apply → customer text → site panel [E] → complete checks owned AND on belt (`:890–900`), pays +£140 / +65 XP.
+- **UI Guy:** all 16 `placeLabel(` calls pass 7 args (P0 fixes now at `PhoneController:2590, 2738, 2882`). Pegboard `DisplayOrder = 45`; `Phone [P]` pill hidden on `PegboardOpen` (`:1453`). Tutorial pill + completion toast at y 58. Job chips `· belt` / `· board`, `ClipsDescendants = false`, card 156, CTA y 108. Tutorial status 356 px + wrapped, terminal buttons 216 px + `TextTruncate.AtEnd`. Phone labels raised to 12 px, Home tiles 104 px. Crosshair dot hidden on `PegboardOpen` / `TutorialWiringOpen` (`:3342–3343`). `Modal = true` only at `PhoneController:1433` (modalUnlocker) across all 13 client scripts.
+- **Layout Guy LG-4:** coordinates `patel_breaker` (83.4, 87.6), `oak_bakery_socket` (65.3, −44.5), `harbour_strip_light` (230.5, 86.5), `westbury_earth` (−211.9, 87.6), `northgate_heater` (53.7, −140). Checked against the LG-3 city dump (CityBuilder md5 identical): none on a road deck or inside a building; plinth/panel footprints clear of solid parts (only overhead non-collidable awnings). Plinth centre `groundY + 1.0` (`:964`), size Y 5.2 → bottom `groundY − 1.6` = terrain − 0.4.
+- **Atmosphere Guy:** `WeatherMods` for BreezyOvercast / LightDrizzle / HeavyRain in `AtmosphereConfig`; wet asphalt capped at `MaxReflectance = 0.15` with exact dry restore; golden hour 17.6 exposure 0.04, glare 0.48, bloom threshold 2.15; lamps rgb(255, 206, 146), brightness 2.0, range 34, `ShadowBudget = 2`, per-lamp distance + temporal fade; cosine weather crossfade (`weatherProgress`). `TradesMotionBlur` / `TradesMapCC` / `TradesMapBlur` untouched.
+- **Assets/docs:** `assets/audio/` 37 `.ogg`, all non-zero (4 new toolbelt/pegboard clips are valid Ogg). `AudioManifest.Toolbelt` has Equip, Holster, PegboardSwap, SpannerClink. `assets/3d/tools/` has `trades_heavy_spanner` and `trades_uk_consumer_unit` (.fbx/.glb, valid headers). `docs/NEXT_MISSIONS_BRIEF.md`, `docs/EXTERNAL_AI_CONTEXT.md`, `README.md` present and non-empty.
+- **Non-blocking polish:**
+  - `migrateDefaultLoanBelt` (`TradeBoardService.server.luau:409–421`) runs on every load and matches any belt that is exactly `apprentice_tester, site_level`, so a player who deliberately chose that belt at the pegboard gets it rewritten each join. Ownership is never removed.
+  - Held tool is not holstered when the player sits in a vehicle; the HUD hides but the model stays in the hand.
+  - `AudioManifest.Toolbelt` SoundIds are `""` and no script plays them yet.
+  - Tutorial pill / completion toast at y 58 overlap `PhoneToast` (rest y 58, `PhoneController:285`) when both show; Tutorial DisplayOrder 40 draws over Phone 32.
+  - Two Phone labels remain 10 px: `PhoneController:875` (job status badge), `:1129`.
+  - New job sites are 26–58 studs from the nearest road deck (beside building frontages), so "road-adjacent" is loose but they are reachable on foot.
+- **Pending:** live Roblox Studio playtest on Jake's Windows PC.
+
+### Prior drop — SHIP (`MOD-29`)
+### MOD-29 (previous)
 
 ### 2.0 MOD-29 audit — PASS (26 Dec 2026, 19:20 GMT build)
 - Both place files byte-identical, **938,791 bytes**, mtime **19:20:48 GMT**, valid XML, `StreamingEnabled = false`.
@@ -239,8 +262,7 @@ The game still builds vehicles from parts in `VehicleService.server.luau`; these
 
 ---
 
-## 7. Next Steps to SHIP
-1. Layout Guy / Model finish the LG-3 stub fix (delete stubs instead of clamping) and reduce §5e build time.
-2. Rebuild `/workspace/Trades-Starter.rbxlx` so all 28 scripts match `src/` byte-for-byte.
-3. QA Tester re-audits: stub count = 0 (or only justified non-collidable cases), no new regressions (collars, crossings, trees, buildings), build time, MOD-28 regression check.
-4. On **SHIP**, Model merges and pushes to GitHub and updates this report.
+## 7. Next Steps
+1. Model may commit and push the QA-passed MOD-30 build (including this report) to GitHub.
+2. Jake: live Roblox Studio playtest on the Windows PC (toolbelt HUD, handheld tools, first Phone mission, UI layout, weather look).
+3. Optional polish listed in §2.0a.
