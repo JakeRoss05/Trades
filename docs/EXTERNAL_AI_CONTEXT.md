@@ -1,36 +1,28 @@
 # Trades — External AI Context Pack (master handoff)
 
 > Paste this whole file into Astra GPT (ChatGPT Astra) or Claude before giving it a Trades task.
-> Snapshot: Sun 27 Dec 2026, 22:58 GMT (Europe/London), checked against the live repo on disk.
-> Other agents were editing the working tree during this snapshot (see §2). Re-check `git status -sb` before relying on §2.
+> Snapshot: Mon 28 Dec 2026, 08:03 GMT (Europe/London), checked against the live repo on disk (clean working tree).
 
 ## 1. Project identity
 - **Project:** "Trades", a Roblox open-world, non-crime UK electrician & tradesperson simulator by **Jake Ross**.
 - **GitHub:** https://github.com/JakeRoss05/Trades
 - **Local repo:** `/workspace/roblox-electrician-sim/`
 - **Branch:** `main`, level with `origin/main` (0 ahead / 0 behind).
-- **Latest commit:** `3a8bb515ff9cd509657be5fe89733ccbbf99fb30` (`3a8bb51`), 26 Dec 2026 19:34 GMT: *Docs: update README script guide and study reading order for MOD-29*.
-- **Last code commit:** `f2b3cc7`, 26 Dec 2026 19:26 GMT: *QA-verified MOD-29: v1.2 vehicles & district audio sync, Starter House tool pegboard, 2-slot toolbelt, and 4-discipline apprentice tasters*.
-- History: `1826cf4` initial → `7ecad90` playtest pass → `581a30c` urgent patch + first-login tutorial → `336e6bd` MOD-28 loading screen + LG-3 junctions → `f2b3cc7` MOD-29 → `3a8bb51` docs.
+- **Latest code commit:** `2f17ef85e82652978d87a2200de033c4d7eb3f54` (`2f17ef8`), 27 Dec 2026 23:18 GMT: *MOD-30: iOS 2-slot handheld toolbelt, P0 Phone fix, job-site layout, UK atmosphere, SFX/3D assets & docs*.
+- History: `1826cf4` initial → `7ecad90` playtest pass → `581a30c` urgent patch + first-login tutorial → `336e6bd` MOD-28 loading screen + LG-3 junctions → `f2b3cc7` MOD-29 → `3a8bb51` docs → `2f17ef8` MOD-30.
 
 ## 2. Current build & QA status
-**Committed baseline (QA-verified): MOD-29 SHIP / PASS.**
-- `QA_REPORT.md` verdict: **SHIP — MOD-29 PASS** (pegboard, 2-slot toolbelt, 4 apprentice tasters). MOD-28 (3-stage loading screen + HUD hidden on main menu) and LG-3 (junction edge trim, 0 stubs) remain intact.
-- Committed `Trades-Starter.rbxlx`: 938,791 bytes, 26 Dec 2026 19:20 GMT, **29/29** scripts byte-identical to `src/` and compiling. `Workspace.StreamingEnabled = false`.
-- Protected-file hashes at MOD-29 (still current): `CityBuilder.server.luau` md5 `d11d6dd75e432399f376c001fc0cf5c6`; `MapCatalog.luau` md5 `fd5b3d1c51c5f63dc2f252a4584c29e0`.
-
-**Uncommitted work in progress (not committed, not QA-signed-off):**
-- **MOD-30 handheld tools:** `src/server/TradeBoardService.server.luau` (new `Remotes/ToolbeltHold`, in-memory `heldToolId`, loan tools no longer auto-fill a fresh belt), `src/client/PhoneController.client.luau` (job cards show "on belt" / "on pegboard"), new `src/client/ToolbeltController.client.luau` (frosted 2-slot toolbelt HUD, keys **1** / **2**), `README.md` (says 30/30 scripts, 27 Dec).
-- **UK weather polish:** `src/shared/AtmosphereConfig.luau`, `src/client/AtmosphereController.client.luau`.
-- Working `Trades-Starter.rbxlx`: 966,060 bytes, 27 Dec 22:56 GMT, 30 scripts embedded. At snapshot time `AtmosphereConfig` and `AtmosphereController` inside it did **not** match `src/` (sync still in progress).
-- Untracked `docs/NEXT_MISSIONS_BRIEF.md` (proposed retention missions, not approved work).
-- Rule for external models: treat MOD-30 and the weather polish as **in flight**. Do not build on, rewrite, or revert those files unless the task says so; ask Model for the current state first.
+**Committed baseline (QA-verified): MOD-30 SHIP (`2f17ef8`).**
+- `QA_REPORT.md` verdict: **SHIP — MOD-30 + Specialist Integration** (frosted 2-slot handheld Toolbelt HUD + physical `Motor6D` tools, fresh-account Phone-to-Mission fix, P0 Phone `placeLabel` crash fix + 7 UX fixes, 5 wall-mounted job-site coords + plinth grounding fix, UK weather/lighting & distance-faded streetlamps, 4 toolbelt/pegboard `.ogg` clips, Heavy Spanner & UK Consumer Unit 3D hero props). MOD-29 (pegboard, 4 apprentice tasters), MOD-28 (3-stage loading screen + HUD hidden on main menu), and LG-3 (junction edge trim, 0 stubs) remain intact.
+- Committed `Trades-Starter.rbxlx`: **977,466 bytes**, md5 `ed9bc851a7de23486a510adf71a9b67b`, 27 Dec 2026 23:12 GMT, **30/30** scripts byte-identical to `src/` and compiling with 0 errors. `Workspace.StreamingEnabled = false`, Baseplate `Y = -22`.
+- Protected-file hashes (untouched): `CityBuilder.server.luau` md5 `d11d6dd75e432399f376c001fc0cf5c6`; `MapCatalog.luau` md5 `fd5b3d1c51c5f63dc2f252a4584c29e0`.
+- Working tree: clean (no uncommitted edits). `docs/NEXT_MISSIONS_BRIEF.md` is committed as a design proposal (not yet approved/implemented).
 
 **Open / caveat items (from `QA_REPORT.md` and source):**
-- Non-blocking backlog: profile save uses `SetAsync` (`TradeBoardService.server.luau`; `UpdateAsync` suggested); tutorial wiring modal has no Esc-to-close; taster steps are client-side only (server pays on `CompleteTaster`).
-- `QA_REPORT.md` is partly stale below its verdict line: its snapshot table still cites `581a30c`, §4 says 28/28 scripts, §5 says repo vehicle files are older and lists 29 audio clips, and §7 lists LG-3 next steps. Later MOD-29 audit lines and the live tree supersede these (29 scripts committed, 22 vehicle files matched to v1.2, 33 `.ogg`). Trust `git log` + live files over those sections.
-- Atmosphere Guy's earlier motion-blur work was never re-verified by QA.
-- Vehicles are still built from parts in `VehicleService.server.luau`; the v1.2 meshes in `assets/3d/vehicles/` are not swapped in yet.
+- Live Roblox Studio playtest on Jake's Windows PC is still pending (the shared Linux box cannot run Roblox Studio natively).
+- MOD-30 non-blocking polish backlog: (1) `TradeBoardService:409–421` legacy belt reset runs on load if a player deliberately equips `apprentice_tester + site_level`; (2) held tool stays in hand while seated in a vehicle (only the HUD hides); (3) `AudioManifest.Toolbelt` `SoundId`s are `""` and not yet triggered; (4) Tutorial pill (`y = 58`) shares vertical space with `PhoneToast`; (5) two remaining `10px` labels at `PhoneController:875, :1129`.
+- Earlier non-blocking backlog: profile save uses `SetAsync` (`TradeBoardService.server.luau`; `UpdateAsync` suggested); tutorial wiring modal has no Esc-to-close; taster steps are client-side only (server pays on `CompleteTaster`).
+- Vehicles are still built from parts in `VehicleService.server.luau`; the v1.2 meshes in `assets/3d/vehicles/` are not swapped in yet, and `assets/3d/tools/` hero props are not yet imported as Roblox `MeshPart`s.
 - Audio stays silent until uploaded `rbxassetid://` ids are pasted into `src/shared/AudioManifest.luau`.
 
 ## 3. Architecture map
@@ -60,10 +52,10 @@ Naming: `*.server.luau` = Script, `*.client.luau` = LocalScript, `*.luau` = Modu
 - `MinimapController.client.luau`: corner minimap, [M] full map, crosshair, GPS routes.
 - `PhoneController.client.luau`: [P] frosted phone (Jobs, Tools, Messages, Recovery, Settings), Mini-Repair Modal, `ModalUnlocker`.
 - `PegboardController.client.luau`: Starter House pegboard UI, belt swaps, 4 taster jobs.
-- `ToolbeltController.client.luau`: **MOD-30, uncommitted.** 2-slot toolbelt HUD, 1 / 2 hold or holster.
+- `ToolbeltController.client.luau`: frosted iOS 2-slot toolbelt HUD, `1` / `2` hold or holster.
 - `TutorialController.client.luau`: tutorial objective pill, beacon, frosted wiring modal.
 - `WiringController.client.luau`: wiring job requests, [J] Studio Tier 1 test.
-- `AtmosphereController.client.luau`: day/night cycle, weather, lighting (weather polish in progress).
+- `AtmosphereController.client.luau`: day/night cycle, UK weather/drizzle/golden-hour lighting, distance-faded night streetlamps.
 - `AmbientOcclusion.luau`: procedural contact shadows (client module).
 - `AmbienceController.client.luau`: city ambience, footsteps.
 - `MusicController.client.luau`: 4-district crossfading music, [K] mute.
@@ -76,7 +68,7 @@ Naming: `*.server.luau` = Script, `*.client.luau` = LocalScript, `*.luau` = Modu
 - `VehicleDamage.luau`: 6-zone crash damage and £ repair bills.
 - `BrandConfig.luau`: TRADES branding and logo ids. `AudioManifest.luau`: sound list and `SoundId` slots. `AtmosphereConfig.luau`: lighting/weather tuning.
 
-**Assets:** `assets/3d/vehicles/` (22 files: starter van + 3 NPC traffic cars as .blend/.fbx/.glb/.obj/.mtl + 2 previews). `assets/audio/` (33 final `.ogg`, incl. `trades_district_01`–`04`). Build artifact: `Trades-Starter.rbxlx`.
+**Assets:** `assets/3d/vehicles/` (22 files: starter van + 3 NPC traffic cars as `.blend`/`.fbx`/`.glb`/`.obj`/`.mtl` + 2 previews); `assets/3d/tools/` (5 files: watertight Heavy Spanner & UK Consumer Unit as `.fbx`/`.glb` + `preview_hero_props.png`); `assets/audio/` (37 final `.ogg`, incl. `trades_district_01`–`04` and 4 toolbelt/pegboard foley clips). Build artifact: `Trades-Starter.rbxlx`.
 
 **Existing remotes (do not rename; reuse before adding):** `BuyTool`, `AcceptJob`, `CompleteJob`, `SelectBranch`, `SyncPlayerState`, `RecoverPlayer`, `PegboardState`, `PegboardAction`, `ToolbeltHold` (MOD-30), `TutorialStateChanged`, `TutorialCompleteRequest`, `PurchaseProperty`, `GetOwnedProperties`, `PropertyUpdated`, `VehicleAction`, `RecoverVan`, `GetAvailableJobs`, `RequestJob`, `SubmitWiring`, `JobUpdated`; `TradeBoardRemotes/GetGlobalLeaderboard`; server-only `ServerStorage/TradesTutorialAPI` (BindableFunction).
 
