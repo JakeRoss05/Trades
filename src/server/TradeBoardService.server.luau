@@ -125,6 +125,9 @@ type PlayerProgress = {
 	messages: { MessageItem },
 	introSent: boolean,
 	completedTutorial: boolean, -- TUTORIAL: first-login Circuit Board tutorial finished (saved in TradesPlayerData_v1)
+	completedQualifying: { [string]: boolean }, -- MOD-31: finished Qualifying Sign-Off missions
+	startupGrantClaimed: boolean, -- MOD-31: one-time +£1,500 Startup Grant already awarded
+	beltMigrated: boolean, -- MOD-31: MOD-29 default-loan belt clear has already run once
 	dataLoaded: boolean,
 	dirty: boolean,
 	lastSaveAt: number,
@@ -332,6 +335,9 @@ local function initPlayer(player: Player): PlayerProgress
 		},
 		introSent = false,
 		completedTutorial = false,
+		completedQualifying = {},
+		startupGrantClaimed = false,
+		beltMigrated = false,
 		dataLoaded = false,
 		dirty = false,
 		lastSaveAt = 0,
@@ -437,6 +443,17 @@ local function isOnBelt(st: PlayerProgress, toolId: string): boolean
 	return table.find(st.equippedTools, toolId) ~= nil
 end
 
+-- MOD-31: how many of the 4 Qualifying Sign-Off missions this player has finished (0..4).
+local function countQualifying(st: PlayerProgress): number
+	local n = 0
+	for _, job in ipairs(TradeJobsCatalog.Jobs) do
+		if job.isQualifying == true and st.completedQualifying[job.id] == true then
+			n += 1
+		end
+	end
+	return n
+end
+
 local function buildSyncPayload(player: Player, extra: { [string]: any }?): { [string]: any }
 	local st = initPlayer(player)
 	local cashVal = getCashValue(player)
@@ -453,6 +470,9 @@ local function buildSyncPayload(player: Player, extra: { [string]: any }?): { [s
 		equippedTools = st.equippedTools, -- MOD-29
 		heldToolId = st.heldToolId or "", -- MOD-30
 		completedTasters = st.completedTasters, -- MOD-29
+		completedQualifying = st.completedQualifying, -- MOD-31
+		qualifyingCount = countQualifying(st), -- MOD-31: 0..4 for the Phone Career drawer
+		startupGrantClaimed = st.startupGrantClaimed, -- MOD-31
 		completedJobs = st.completedJobs,
 		jobsCompletedCount = st.jobsCompletedCount,
 		activeJobId = st.activeJobId,
@@ -471,6 +491,27 @@ end
 
 local function pushState(player: Player, extra: { [string]: any }?)
 	SyncPlayerStateEvent:FireClient(player, buildSyncPayload(player, extra))
+end
+
+-- MOD-31: award the one-time Startup Grant once all 4 Qualifying Sign-Offs are done.
+-- Returns true only when this call newly awarded it.
+local function tryAwardStartupGrant(player: Player, st: PlayerProgress): boolean
+	if st.startupGrantClaimed or countQualifying(st) < TradeJobsCatalog.QUALIFYING_TOTAL then
+		return false
+	end
+	st.startupGrantClaimed = true
+	local cash = getCashValue(player)
+	cash.Value += TradeJobsCatalog.STARTUP_GRANT_CASH
+	local xpGain = TradeJobsCatalog.STARTUP_GRANT_XP
+	st.xp += xpGain
+	st.totalXp += xpGain
+	while st.xp >= TradeJobsCatalog.XPForNextLevel(st.level) do
+		st.xp -= TradeJobsCatalog.XPForNextLevel(st.level)
+		st.level += 1
+	end
+	st.rank = TradeJobsCatalog.GetRankForLevel(st.level)
+	st.dirty = true
+	return true
 end
 
 --------------------------------------------------------------------------------
@@ -555,6 +596,9 @@ local function savePlayerData(player: Player, force: boolean?)
 		jobsCompletedCount = st.jobsCompletedCount,
 		branch = st.selectedBranch,
 		completedTutorial = st.completedTutorial, -- TUTORIAL
+		completedQualifying = st.completedQualifying, -- MOD-31
+		startupGrantClaimed = st.startupGrantClaimed, -- MOD-31
+		beltMigrated = st.beltMigrated, -- MOD-31
 	}
 	pcall(function()
 		(playerDataStore :: DataStore):SetAsync("u_" .. tostring(player.UserId), data)
@@ -565,6 +609,7 @@ local function loadPlayerData(player: Player)
 	local st = initPlayer(player)
 	if not playerDataStore or player.UserId <= 0 then
 		st.dataLoaded = true
+		st.beltMigrated = true -- MOD-31: fresh profile, nothing to migrate
 		return
 	end
 	local ok, saved = pcall(function()
@@ -572,6 +617,7 @@ local function loadPlayerData(player: Player)
 	end)
 	st.dataLoaded = true
 	if not ok or type(saved) ~= "table" or player.Parent ~= Players then
+		st.beltMigrated = true -- MOD-31: no usable save, nothing to migrate
 		return
 	end
 
@@ -605,8 +651,16 @@ local function loadPlayerData(player: Player)
 	-- unless this save was written after MOD-29 (then keep the player's own belt choice).
 	st.beltInitialized = saved.beltInitialized == true
 	ensureBeltInitialized(st)
-	if saved.beltInitialized == true then
-		migrateDefaultLoanBelt(st) -- MOD-30
+	-- MOD-31: the MOD-29 default-loan belt clear runs once only. After that, a player who
+	-- deliberately equips apprentice_tester + site_level keeps that belt on later logins.
+	if saved.beltMigrated ~= true then
+		if saved.beltInitialized == true then
+			migrateDefaultLoanBelt(st) -- MOD-30
+		end
+		st.beltMigrated = true
+		st.dirty = true
+	else
+		st.beltMigrated = true
 	end
 	if type(saved.completedTasters) == "table" then
 		for k, v in pairs(saved.completedTasters) do
@@ -627,6 +681,24 @@ local function loadPlayerData(player: Player)
 	-- TUTORIAL: restore the first-login tutorial flag (missing on older saves = not completed)
 	if saved.completedTutorial == true then
 		st.completedTutorial = true
+	end
+	-- MOD-31: restore qualifying progress (missing on older saves = none completed)
+	if type(saved.completedQualifying) == "table" then
+		for k, v in pairs(saved.completedQualifying) do
+			if type(k) == "string" and v == true and TradeJobsCatalog.IsQualifyingJob(k) then
+				st.completedQualifying[k] = true
+			end
+		end
+	end
+	if type(saved.completedJobs) == "table" then
+		for _, job in ipairs(TradeJobsCatalog.Jobs) do
+			if job.isQualifying == true and saved.completedJobs[job.id] == true then
+				st.completedQualifying[job.id] = true
+			end
+		end
+	end
+	if saved.startupGrantClaimed == true then
+		st.startupGrantClaimed = true
 	end
 
 	syncStatsAndAttributes(player, st)
@@ -1252,6 +1324,9 @@ CompleteJobEvent.OnServerEvent:Connect(function(player: Player, jobId: unknown)
 	st.rank = TradeJobsCatalog.GetRankForLevel(st.level)
 
 	st.completedJobs[job.id] = true
+	if job.isQualifying == true then
+		st.completedQualifying[job.id] = true -- MOD-31
+	end
 	st.jobsCompletedCount += 1
 	st.activeJobId = nil
 	st.appliedJobs[job.id] = nil
@@ -1259,6 +1334,8 @@ CompleteJobEvent.OnServerEvent:Connect(function(player: Player, jobId: unknown)
 	st.textTokens[job.id] = (st.textTokens[job.id] or 0) + 1
 	st.dirty = true
 
+	-- MOD-31: award the grant before the save snapshot so cash, XP and the claimed flag persist together.
+	local granted = tryAwardStartupGrant(player, st)
 	syncStatsAndAttributes(player, st)
 	task.spawn(savePlayerData, player, false)
 	task.spawn(pushLeaderboardScores, player, st, leveledUp)
@@ -1313,7 +1390,7 @@ CompleteJobEvent.OnServerEvent:Connect(function(player: Player, jobId: unknown)
 		payoutAwarded = job.payout,
 		xpAwarded = xpGain,
 		newMessage = newMessage,
-		toast = string.format("Job Complete! +£%d · +%d XP", job.payout, xpGain),
+		toast = if granted then "Qualifying Sign-Off complete! +£1,500 Startup Grant awarded." else string.format("Job Complete! +£%d · +%d XP", job.payout, xpGain),
 		toastTone = "green",
 	}
 	if leveledUp then
@@ -1343,10 +1420,12 @@ SelectBranchEvent.OnServerEvent:Connect(function(player: Player, branchId: unkno
 	end
 	st.selectedBranch = branch.id
 	st.dirty = true
+	-- MOD-31: founding a firm after all 4 Qualifying Sign-Offs also awards the grant, once only.
+	local granted = tryAwardStartupGrant(player, st)
 	syncStatsAndAttributes(player, st)
 	task.spawn(savePlayerData, player, false)
 	pushState(player, {
-		toast = "Firm founded: " .. branch.name .. "!",
+		toast = if granted then "Qualifying Sign-Off complete! +£1,500 Startup Grant awarded." else "Firm founded: " .. branch.name .. "!",
 		toastTone = "green",
 	})
 end)
@@ -1420,6 +1499,21 @@ local function hookPlayer(player: Player)
 		if curHeld then
 			holsterHeldTool(player, curHeld)
 		end
+		-- MOD-31: sitting down / entering a vehicle puts the held tool away.
+		task.spawn(function()
+			local hum = char:WaitForChild("Humanoid", 10)
+			if hum and hum:IsA("Humanoid") then
+				hum.Seated:Connect(function(active: boolean)
+					if not active then
+						return
+					end
+					local cur = playerState[player]
+					if cur and cur.heldToolId then
+						holsterHeldTool(player, cur)
+					end
+				end)
+			end
+		end)
 		local head = char:WaitForChild("Head", 10)
 		if head and player.Parent == Players then
 			local cur = playerState[player]
@@ -1429,6 +1523,22 @@ local function hookPlayer(player: Player)
 		end
 	end)
 	if player.Character then
+		-- MOD-31: character already spawned before CharacterAdded was connected.
+		local existing = player.Character
+		task.spawn(function()
+			local hum = existing:WaitForChild("Humanoid", 10)
+			if hum and hum:IsA("Humanoid") and player.Character == existing then
+				hum.Seated:Connect(function(active: boolean)
+					if not active then
+						return
+					end
+					local cur = playerState[player]
+					if cur and cur.heldToolId then
+						holsterHeldTool(player, cur)
+					end
+				end)
+			end
+		end)
 		task.spawn(function()
 			local head = (player.Character :: Model):WaitForChild("Head", 5)
 			if head and player.Parent == Players then

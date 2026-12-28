@@ -621,12 +621,14 @@ AtmosphereConfig.DebugKeys = {
 	ToggleDayNight = Enum.KeyCode.L, -- Shift+L pauses/resumes the day/night cycle
 }
 
--- Attributes others can set (on Lighting) to drive the system without touching UI:
+-- Attributes others can set to drive the system without touching UI:
 --   Lighting:SetAttribute("TradesWeather", "HeavyRain")
 --   Lighting:SetAttribute("TradesDayNight", true)
 --   Lighting:SetAttribute("TradesClockTime", 17.6) -- jump to a time of day (0-24)
+--   Workspace:SetAttribute("TradesWeatherOverride", "HeavyRain") -- server override ("" or nil restores normal weather)
 AtmosphereConfig.Attributes = {
 	Weather = "TradesWeather",
+	WeatherOverride = "TradesWeatherOverride", -- set on Workspace by server jobs (e.g. Met Warning storm call-outs)
 	DayNight = "TradesDayNight",
 	ClockTime = "TradesClockTime",
 }

@@ -121,7 +121,7 @@ gui.Parent = playerGui
 local pill = Instance.new("Frame")
 pill.Name = "ObjectivePill"
 pill.AnchorPoint = Vector2.new(0.5, 0)
-pill.Position = UDim2.new(0.5, 0, 0, 58) -- UG-4: sits below the Music toast (y 18..50)
+pill.Position = UDim2.new(0.5, 0, 0, 124) -- UG-5: clears PhoneToast (y 58..120)
 pill.Size = UDim2.fromOffset(420, 40)
 pill.BackgroundColor3 = GLASS_BG
 pill.BackgroundTransparency = 0.18
@@ -706,7 +706,7 @@ local function showCompletionToast(cash: number, xp: number)
 	end
 	toast.Visible = true
 	toast.Position = UDim2.new(0.5, 0, 0, -80)
-	TweenService:Create(toast, TweenInfo.new(0.35, Enum.EasingStyle.Quart, Enum.EasingDirection.Out), { Position = UDim2.new(0.5, 0, 0, 58) }):Play() -- UG-4: rests below the Music toast
+	TweenService:Create(toast, TweenInfo.new(0.35, Enum.EasingStyle.Quart, Enum.EasingDirection.Out), { Position = UDim2.new(0.5, 0, 0, 124) }):Play() -- UG-5: clears PhoneToast (y 58..120)
 	task.delay(4, function()
 		TweenService:Create(toast, TweenInfo.new(0.3, Enum.EasingStyle.Quad, Enum.EasingDirection.In), { Position = UDim2.new(0.5, 0, 0, -80) }):Play()
 		task.wait(0.32)

@@ -83,6 +83,8 @@ AudioManifest.UI = {
 	JobComplete = { Name = "Job Complete", File = "trades_sfx_job_complete.ogg", SoundId = "", Volume = 0.72 },
 	PhoneNotif = { Name = "Phone Notification", File = "trades_phone_notif.ogg", SoundId = "", Volume = 0.65 },
 	Purchase = { Name = "Tool Shop Purchase", File = "trades_ui_purchase.ogg", SoundId = "", Volume = 0.68 },
+	JobAccept = { Name = "Job Accept", File = "trades_job_accept.ogg", SoundId = "", Volume = 0.8 },
+	FirmFounded = { Name = "Firm Founded", File = "trades_firm_founded.ogg", SoundId = "", Volume = 0.8 },
 } :: { [string]: AudioEntry }
 
 --------------------------------------------------------------------------------
@@ -93,6 +95,7 @@ AudioManifest.Electrical = {
 	SparkShort = { Name = "230V Arc Spark", File = "trades_elec_spark_short.ogg", SoundId = "", Volume = 0.68 },
 	Hum50Hz = { Name = "UK 50Hz Mains Hum", File = "trades_elec_hum_50hz.ogg", SoundId = "", Volume = 0.35, Looped = true },
 	MultimeterBeep = { Name = "Multimeter Continuity Beep", File = "trades_elec_multimeter_beep.ogg", SoundId = "", Volume = 0.65 },
+	StepPass = { Name = "Repair Step Pass", File = "trades_step_pass.ogg", SoundId = "", Volume = 0.8 },
 } :: { [string]: AudioEntry }
 
 --------------------------------------------------------------------------------

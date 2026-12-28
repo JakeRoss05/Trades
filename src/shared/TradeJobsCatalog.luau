@@ -32,6 +32,8 @@ export type TradeJobDef = {
 	position: Vector3,
 	unlockAfter: string?, -- job id that must be completed first
 	repeatable: boolean,
+	isQualifying: boolean?, -- MOD-31: one of the 4 Qualifying Sign-Off missions
+	discipline: string?, -- MOD-31: "electrical" | "civil" | "mechanical_hvac" | "plumbing_utilities"
 	steps: { RepairStep },
 }
 
@@ -46,6 +48,9 @@ local TradeJobsCatalog = {}
 
 TradeJobsCatalog.STARTING_CASH = 650
 TradeJobsCatalog.SPLIT_OFF_TARGET_JOBS = 4
+TradeJobsCatalog.QUALIFYING_TOTAL = 4 -- MOD-31: 4 Qualifying Sign-Off missions
+TradeJobsCatalog.STARTUP_GRANT_CASH = 1500 -- MOD-31: one-time Startup Grant cash reward
+TradeJobsCatalog.STARTUP_GRANT_XP = 250 -- MOD-31: one-time Startup Grant XP reward
 
 TradeJobsCatalog.DAVE_INTRO_MESSAGE = {
 	id = "dave_intro",
@@ -309,6 +314,156 @@ TradeJobsCatalog.Jobs = {
 			},
 		},
 	},
+
+	-- MOD-31: 4 Qualifying Sign-Off missions (one per UK trade discipline)
+	{
+		id = "qual_electrical",
+		title = "Qualifying Sign-Off: Kemp's Coffee Roasters — Consumer Unit & EICR",
+		customer = "Kemp's Coffee Roasters",
+		address = "28 High Street Central",
+		district = "HighStreet",
+		payout = 360,
+		reputation = 60,
+		xpReward = 150,
+		requiredTools = { "voltage_tester", "digital_multimeter" },
+		customerNote = "Our espresso ring keeps tripping the old fuseboard before morning rush. We need a split-load RCBO upgrade and a clean EICR sign-off.",
+		position = Vector3.new(-64.8, 0, 151.7), -- MOD-31 Layout Guy verified HighStreet site
+		unlockAfter = "patel_breaker",
+		repeatable = false,
+		isQualifying = true,
+		discipline = "electrical",
+		steps = {
+			{
+				title = "1. Isolate Main Switch & Prove Dead",
+				actionLabel = "GS38 Dead-Circuit Check",
+				detail = "Lock off the rear storeroom isolator and prove 0V across L-N-E.",
+				sfxKey = "MultimeterBeep",
+			},
+			{
+				title = "2. Wire RCBO & Trace Espresso Ring",
+				actionLabel = "Terminate & Check Insulation",
+				detail = "Terminate Brown/Blue/CPC into the split-load RCBO and clear the earth-leakage fault.",
+				sfxKey = "SparkShort",
+			},
+			{
+				title = "3. Re-Energise & Issue Digital EICR",
+				actionLabel = "Run RCD Trip Test",
+				detail = "Verify polarity and 30mA trip time, then sign off the roastery EICR.",
+				sfxKey = "BreakerSnap",
+			},
+		},
+	},
+	{
+		id = "qual_civil",
+		title = "Qualifying Sign-Off: Eastbrook Storm Culvert Re-Lay (1:80 Fall)",
+		customer = "Eastbrook Council Clerk",
+		address = "Trades Creek Footway, Eastbrook",
+		district = "Eastbrook",
+		payout = 330,
+		reputation = 60,
+		xpReward = 140,
+		requiredTools = { "site_level", "insulated_screwdrivers" },
+		customerNote = "Surface water is backing up along the Eastbrook culvert run. Set out safe kerbside barriers, re-bed the cradle to a 1:80 fall, and get Clerk of Works sign-off.",
+		position = Vector3.new(1540.0, 0, 51.5), -- MOD-31 Layout Guy verified Eastbrook site
+		unlockAfter = "patel_breaker",
+		repeatable = false,
+		isQualifying = true,
+		discipline = "civil",
+		steps = {
+			{
+				title = "1. Set Out Kerbside Barriers & Survey",
+				actionLabel = "Measure Back-Fall Run",
+				detail = "Secure the kerb lane and sight the subsided 15m storm-drain run with your site level.",
+				sfxKey = "MultimeterBeep",
+			},
+			{
+				title = "2. Re-Bed Culvert Cradle to 1:80",
+				actionLabel = "Lock 1:80 Gradient",
+				detail = "Pack the displaced pipe cradle and trim the fall until the level holds steady at 1:80.",
+				sfxKey = "SparkShort",
+			},
+			{
+				title = "3. Council Clerk of Works Sign-Off",
+				actionLabel = "Confirm Flow & Clear Lane",
+				detail = "Verify clean stormwater runoff, clear the barriers, and log the civil sign-off.",
+				sfxKey = "BreakerSnap",
+			},
+		},
+	},
+	{
+		id = "qual_hvac",
+		title = "Qualifying Sign-Off: Harbourside Cold-Store Chiller Recovery",
+		customer = "Harbourside Fish & Cold Store",
+		address = "Docklands Terminal Pier",
+		district = "Docklands",
+		payout = 380,
+		reputation = 65,
+		xpReward = 160,
+		requiredTools = { "manifold_gauge", "voltage_tester" },
+		customerNote = "Our bay chiller tripped on high-head pressure and stock temperature is climbing. Isolate the condenser, balance the manifold pressures, and pull the bay back to +2 C.",
+		position = Vector3.new(853.5, 0, 435.5), -- MOD-31 Layout Guy verified Docklands site
+		unlockAfter = "patel_breaker",
+		repeatable = false,
+		isQualifying = true,
+		discipline = "mechanical_hvac",
+		steps = {
+			{
+				title = "1. Isolate 3-Phase Condenser & Inspect",
+				actionLabel = "Prove Isolator Dead",
+				detail = "Lock off the roof condenser isolator and inspect the iced evaporator coil.",
+				sfxKey = "MultimeterBeep",
+			},
+			{
+				title = "2. Read Manifold Pressures & Recharge",
+				actionLabel = "Balance High/Low Ports",
+				detail = "Connect manifold gauges, clear the expansion restriction, and trim charge to target bar.",
+				sfxKey = "SparkShort",
+			},
+			{
+				title = "3. Restart Plant & Verify +2 C Pull-Down",
+				actionLabel = "Commission Cold-Store",
+				detail = "Re-energise the chiller plant and confirm steady +2 C cold-store recovery.",
+				sfxKey = "BreakerSnap",
+			},
+		},
+	},
+	{
+		id = "qual_plumbing",
+		title = "Qualifying Sign-Off: Westbury Terrace Stopcock & 3 Bar Test",
+		customer = "Mr. Hughes",
+		address = "14 Westbury Terrace",
+		district = "Suburbs",
+		payout = 340,
+		reputation = 60,
+		xpReward = 145,
+		requiredTools = { "pipe_wrench", "site_level" },
+		customerNote = "The unvented cylinder pressure-relief valve is weeping and the boundary stopcock is stiff. Shut off at the pavement pit, swap the valve, and hold a clean 3 bar pressure test.",
+		position = Vector3.new(-461.8, 0, -334.2), -- MOD-31 Layout Guy verified Suburbs site
+		unlockAfter = "patel_breaker",
+		repeatable = false,
+		isQualifying = true,
+		discipline = "plumbing_utilities",
+		steps = {
+			{
+				title = "1. Shut Off Boundary Stopcock & Drain",
+				actionLabel = "Isolate Mains Supply",
+				detail = "Close the external pavement stopcock and drain down the airing-cupboard cylinder.",
+				sfxKey = "MultimeterBeep",
+			},
+			{
+				title = "2. Replace Pressure-Relief Valve",
+				actionLabel = "Fit & Torque Valve",
+				detail = "Swap the weeping relief valve with your pipe wrench and check discharge pipe fall.",
+				sfxKey = "SparkShort",
+			},
+			{
+				title = "3. Hold 3.0 Bar Static Pressure Test",
+				actionLabel = "Pass G3 Pressure Sign-Off",
+				detail = "Re-pressurise the mains, verify zero drop at 3.0 bar, and hand over the G3 receipt.",
+				sfxKey = "BreakerSnap",
+			},
+		},
+	},
 } :: { TradeJobDef }
 
 -- Customer follow-up texts sent to the Phone ~1.2 s after the player applies for a job.
@@ -319,6 +474,10 @@ TradeJobsCatalog.CUSTOMER_APPLY_TEXTS = {
 	harbour_strip_light = "Hi there, Harbourmaster's Office here. Thanks for picking this up — we're at 22 Station Way, down by the harbour. The dispatch office is on the ground floor.",
 	westbury_earth = "Hi! Thanks for picking up my job — I'm at 8 Westbury Terrace. The meter cabinet with the loose earth clamp is by the side gate. Let me know when you're here!",
 	northgate_heater = "Hi! Thanks for taking this on — Northgate Corner Cafe, 31 High Street North. The water heater is under the back counter. Come by whenever you can!",
+	qual_electrical = "Morning! Kemp's Coffee Roasters at 28 High Street Central. The consumer unit is in the rear storeroom — thanks for taking our qualifying EICR sign-off!",
+	qual_civil = "Eastbrook Council Clerk of Works here — meet us at Trades Creek Footway in Eastbrook for the storm culvert 1:80 fall sign-off.",
+	qual_hvac = "Harbourside Fish & Cold Store on Docklands Terminal Pier. Thanks for rushing over — the roof condenser isolator is by the loading bay.",
+	qual_plumbing = "Hello, Mr. Hughes at 14 Westbury Terrace. The boundary stopcock pit is right by the front garden wall and the cylinder is in the upstairs airing cupboard.",
 } :: { [string]: string }
 
 function TradeJobsCatalog.GetCustomerApplyText(job: TradeJobDef): string
@@ -345,6 +504,11 @@ function TradeJobsCatalog.GetJob(jobId: string): TradeJobDef?
 		end
 	end
 	return nil
+end
+
+function TradeJobsCatalog.IsQualifyingJob(jobId: string): boolean
+	local j = TradeJobsCatalog.GetJob(jobId)
+	return j ~= nil and j.isQualifying == true
 end
 
 function TradeJobsCatalog.GetBranch(branchId: string): BranchDef?

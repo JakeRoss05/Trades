@@ -56,8 +56,8 @@ Trades/
 │   └── client/              # StarterPlayerScripts/Client — UI, camera, controls, audio
 └── assets/
     ├── 3d/vehicles/         # v1.2 exported 3D vehicle models (FBX/GLB/OBJ/Blend) + previews
-    ├── 3d/tools/            # Hero props: trades_heavy_spanner + trades_uk_consumer_unit (FBX/GLB)
-    └── audio/               # All 37 final .ogg clips (SFX + 4 district music tracks + 4 toolbelt/pegboard foley clips)
+    ├── 3d/tools/            # Hero props: trades_heavy_spanner + trades_uk_consumer_unit + trades_multimeter (FBX/GLB)
+    └── audio/               # All 40 final .ogg clips (SFX + 4 district music tracks + 4 toolbelt/pegboard foley clips)
 ```
 
 ### `src/shared/` — shared data & helpers
@@ -141,7 +141,7 @@ Studio-only testing shortcuts: **J** runs a Tier 1 wiring job test, **Shift+O** 
 
 Roblox can't play sound files straight from this repo. To hear the custom sounds:
 
-1. `assets/audio/` holds all 37 final `.ogg` clips (footsteps, electrical SFX, UI clicks, toolbelt/pegboard foley,
+1. `assets/audio/` holds all 40 final `.ogg` clips (footsteps, electrical SFX, UI clicks, toolbelt/pegboard foley,
    phone notification, job complete, pedestrian voices, indoor room tone, plus the 4 district
    music tracks `trades_district_01.ogg`–`trades_district_04.ogg`).
 2. In Roblox Studio open **Asset Manager → Bulk Import** (or upload via the Creator Dashboard)

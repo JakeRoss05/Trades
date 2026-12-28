@@ -20,10 +20,38 @@ local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local UserInputService = game:GetService("UserInputService")
 
+
 local player = Players.LocalPlayer
 local playerGui = player:WaitForChild("PlayerGui")
 local Shared = ReplicatedStorage:WaitForChild("Shared")
 local TradeJobsCatalog = require(Shared:WaitForChild("TradeJobsCatalog"))
+
+local SoundService = game:GetService("SoundService")
+local AudioManifest = require(Shared:WaitForChild("AudioManifest"))
+
+-- MOD-31: one-shot manifest SFX. Silent (no warnings) while SoundId is "".
+local function playManifestSfx(entry: any)
+	if not entry or type(entry.SoundId) ~= "string" or entry.SoundId == "" then
+		return
+	end
+	pcall(function()
+		local s = Instance.new("Sound")
+		s.Name = "TradesSFX_" .. tostring(entry.Name or "Toolbelt")
+		s.SoundId = entry.SoundId
+		s.Volume = if type(entry.Volume) == "number" then entry.Volume else 0.8
+		s.Looped = false
+		s.Parent = SoundService
+		s:Play()
+		s.Ended:Connect(function()
+			s:Destroy()
+		end)
+		task.delay(8, function()
+			if s.Parent then
+				s:Destroy()
+			end
+		end)
+	end)
+end
 
 local Remotes = ReplicatedStorage:WaitForChild("Remotes")
 local PegboardStateEvent = Remotes:WaitForChild("PegboardState") :: RemoteEvent
@@ -475,11 +503,26 @@ end)
 --------------------------------------------------------------------------------
 -- Server updates
 --------------------------------------------------------------------------------
+local beltSfxReady = false
+local lastBeltKey = ""
+
+local function beltKey(list: { string }): string
+	return table.concat(list, ",")
+end
+
 PegboardStateEvent.OnClientEvent:Connect(function(payload: any)
 	if type(payload) ~= "table" then
 		return
 	end
 	if type(payload.equippedTools) == "table" then
+		local nextKey = beltKey(payload.equippedTools)
+		-- MOD-31: play the pegboard swap only when the belt actually changed after the first sync.
+		if beltSfxReady and nextKey ~= lastBeltKey then
+			local belt = AudioManifest.Toolbelt
+			playManifestSfx(if belt then belt.PegboardSwap else nil)
+		end
+		lastBeltKey = nextKey
+		beltSfxReady = true
 		peg.equippedTools = payload.equippedTools
 	end
 	if type(payload.completedTasters) == "table" then

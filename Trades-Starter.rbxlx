@@ -2772,12 +2772,14 @@ AtmosphereConfig.DebugKeys = {
 	ToggleDayNight = Enum.KeyCode.L, -- Shift+L pauses/resumes the day/night cycle
 }
 
--- Attributes others can set (on Lighting) to drive the system without touching UI:
+-- Attributes others can set to drive the system without touching UI:
 --   Lighting:SetAttribute("TradesWeather", "HeavyRain")
 --   Lighting:SetAttribute("TradesDayNight", true)
 --   Lighting:SetAttribute("TradesClockTime", 17.6) -- jump to a time of day (0-24)
+--   Workspace:SetAttribute("TradesWeatherOverride", "HeavyRain") -- server override ("" or nil restores normal weather)
 AtmosphereConfig.Attributes = {
 	Weather = "TradesWeather",
+	WeatherOverride = "TradesWeatherOverride", -- set on Workspace by server jobs (e.g. Met Warning storm call-outs)
 	DayNight = "TradesDayNight",
 	ClockTime = "TradesClockTime",
 }
@@ -2899,6 +2901,8 @@ AudioManifest.UI = {
 	JobComplete = { Name = "Job Complete", File = "trades_sfx_job_complete.ogg", SoundId = "", Volume = 0.72 },
 	PhoneNotif = { Name = "Phone Notification", File = "trades_phone_notif.ogg", SoundId = "", Volume = 0.65 },
 	Purchase = { Name = "Tool Shop Purchase", File = "trades_ui_purchase.ogg", SoundId = "", Volume = 0.68 },
+	JobAccept = { Name = "Job Accept", File = "trades_job_accept.ogg", SoundId = "", Volume = 0.8 },
+	FirmFounded = { Name = "Firm Founded", File = "trades_firm_founded.ogg", SoundId = "", Volume = 0.8 },
 } :: { [string]: AudioEntry }
 
 --------------------------------------------------------------------------------
@@ -2909,6 +2913,7 @@ AudioManifest.Electrical = {
 	SparkShort = { Name = "230V Arc Spark", File = "trades_elec_spark_short.ogg", SoundId = "", Volume = 0.68 },
 	Hum50Hz = { Name = "UK 50Hz Mains Hum", File = "trades_elec_hum_50hz.ogg", SoundId = "", Volume = 0.35, Looped = true },
 	MultimeterBeep = { Name = "Multimeter Continuity Beep", File = "trades_elec_multimeter_beep.ogg", SoundId = "", Volume = 0.65 },
+	StepPass = { Name = "Repair Step Pass", File = "trades_step_pass.ogg", SoundId = "", Volume = 0.8 },
 } :: { [string]: AudioEntry }
 
 --------------------------------------------------------------------------------
@@ -3060,6 +3065,8 @@ export type TradeJobDef = {
 	position: Vector3,
 	unlockAfter: string?, -- job id that must be completed first
 	repeatable: boolean,
+	isQualifying: boolean?, -- MOD-31: one of the 4 Qualifying Sign-Off missions
+	discipline: string?, -- MOD-31: "electrical" | "civil" | "mechanical_hvac" | "plumbing_utilities"
 	steps: { RepairStep },
 }
 
@@ -3074,6 +3081,9 @@ local TradeJobsCatalog = {}
 
 TradeJobsCatalog.STARTING_CASH = 650
 TradeJobsCatalog.SPLIT_OFF_TARGET_JOBS = 4
+TradeJobsCatalog.QUALIFYING_TOTAL = 4 -- MOD-31: 4 Qualifying Sign-Off missions
+TradeJobsCatalog.STARTUP_GRANT_CASH = 1500 -- MOD-31: one-time Startup Grant cash reward
+TradeJobsCatalog.STARTUP_GRANT_XP = 250 -- MOD-31: one-time Startup Grant XP reward
 
 TradeJobsCatalog.DAVE_INTRO_MESSAGE = {
 	id = "dave_intro",
@@ -3337,6 +3347,156 @@ TradeJobsCatalog.Jobs = {
 			},
 		},
 	},
+
+	-- MOD-31: 4 Qualifying Sign-Off missions (one per UK trade discipline)
+	{
+		id = "qual_electrical",
+		title = "Qualifying Sign-Off: Kemp's Coffee Roasters — Consumer Unit &amp; EICR",
+		customer = "Kemp's Coffee Roasters",
+		address = "28 High Street Central",
+		district = "HighStreet",
+		payout = 360,
+		reputation = 60,
+		xpReward = 150,
+		requiredTools = { "voltage_tester", "digital_multimeter" },
+		customerNote = "Our espresso ring keeps tripping the old fuseboard before morning rush. We need a split-load RCBO upgrade and a clean EICR sign-off.",
+		position = Vector3.new(-64.8, 0, 151.7), -- MOD-31 Layout Guy verified HighStreet site
+		unlockAfter = "patel_breaker",
+		repeatable = false,
+		isQualifying = true,
+		discipline = "electrical",
+		steps = {
+			{
+				title = "1. Isolate Main Switch &amp; Prove Dead",
+				actionLabel = "GS38 Dead-Circuit Check",
+				detail = "Lock off the rear storeroom isolator and prove 0V across L-N-E.",
+				sfxKey = "MultimeterBeep",
+			},
+			{
+				title = "2. Wire RCBO &amp; Trace Espresso Ring",
+				actionLabel = "Terminate &amp; Check Insulation",
+				detail = "Terminate Brown/Blue/CPC into the split-load RCBO and clear the earth-leakage fault.",
+				sfxKey = "SparkShort",
+			},
+			{
+				title = "3. Re-Energise &amp; Issue Digital EICR",
+				actionLabel = "Run RCD Trip Test",
+				detail = "Verify polarity and 30mA trip time, then sign off the roastery EICR.",
+				sfxKey = "BreakerSnap",
+			},
+		},
+	},
+	{
+		id = "qual_civil",
+		title = "Qualifying Sign-Off: Eastbrook Storm Culvert Re-Lay (1:80 Fall)",
+		customer = "Eastbrook Council Clerk",
+		address = "Trades Creek Footway, Eastbrook",
+		district = "Eastbrook",
+		payout = 330,
+		reputation = 60,
+		xpReward = 140,
+		requiredTools = { "site_level", "insulated_screwdrivers" },
+		customerNote = "Surface water is backing up along the Eastbrook culvert run. Set out safe kerbside barriers, re-bed the cradle to a 1:80 fall, and get Clerk of Works sign-off.",
+		position = Vector3.new(1540.0, 0, 51.5), -- MOD-31 Layout Guy verified Eastbrook site
+		unlockAfter = "patel_breaker",
+		repeatable = false,
+		isQualifying = true,
+		discipline = "civil",
+		steps = {
+			{
+				title = "1. Set Out Kerbside Barriers &amp; Survey",
+				actionLabel = "Measure Back-Fall Run",
+				detail = "Secure the kerb lane and sight the subsided 15m storm-drain run with your site level.",
+				sfxKey = "MultimeterBeep",
+			},
+			{
+				title = "2. Re-Bed Culvert Cradle to 1:80",
+				actionLabel = "Lock 1:80 Gradient",
+				detail = "Pack the displaced pipe cradle and trim the fall until the level holds steady at 1:80.",
+				sfxKey = "SparkShort",
+			},
+			{
+				title = "3. Council Clerk of Works Sign-Off",
+				actionLabel = "Confirm Flow &amp; Clear Lane",
+				detail = "Verify clean stormwater runoff, clear the barriers, and log the civil sign-off.",
+				sfxKey = "BreakerSnap",
+			},
+		},
+	},
+	{
+		id = "qual_hvac",
+		title = "Qualifying Sign-Off: Harbourside Cold-Store Chiller Recovery",
+		customer = "Harbourside Fish &amp; Cold Store",
+		address = "Docklands Terminal Pier",
+		district = "Docklands",
+		payout = 380,
+		reputation = 65,
+		xpReward = 160,
+		requiredTools = { "manifold_gauge", "voltage_tester" },
+		customerNote = "Our bay chiller tripped on high-head pressure and stock temperature is climbing. Isolate the condenser, balance the manifold pressures, and pull the bay back to +2 C.",
+		position = Vector3.new(853.5, 0, 435.5), -- MOD-31 Layout Guy verified Docklands site
+		unlockAfter = "patel_breaker",
+		repeatable = false,
+		isQualifying = true,
+		discipline = "mechanical_hvac",
+		steps = {
+			{
+				title = "1. Isolate 3-Phase Condenser &amp; Inspect",
+				actionLabel = "Prove Isolator Dead",
+				detail = "Lock off the roof condenser isolator and inspect the iced evaporator coil.",
+				sfxKey = "MultimeterBeep",
+			},
+			{
+				title = "2. Read Manifold Pressures &amp; Recharge",
+				actionLabel = "Balance High/Low Ports",
+				detail = "Connect manifold gauges, clear the expansion restriction, and trim charge to target bar.",
+				sfxKey = "SparkShort",
+			},
+			{
+				title = "3. Restart Plant &amp; Verify +2 C Pull-Down",
+				actionLabel = "Commission Cold-Store",
+				detail = "Re-energise the chiller plant and confirm steady +2 C cold-store recovery.",
+				sfxKey = "BreakerSnap",
+			},
+		},
+	},
+	{
+		id = "qual_plumbing",
+		title = "Qualifying Sign-Off: Westbury Terrace Stopcock &amp; 3 Bar Test",
+		customer = "Mr. Hughes",
+		address = "14 Westbury Terrace",
+		district = "Suburbs",
+		payout = 340,
+		reputation = 60,
+		xpReward = 145,
+		requiredTools = { "pipe_wrench", "site_level" },
+		customerNote = "The unvented cylinder pressure-relief valve is weeping and the boundary stopcock is stiff. Shut off at the pavement pit, swap the valve, and hold a clean 3 bar pressure test.",
+		position = Vector3.new(-461.8, 0, -334.2), -- MOD-31 Layout Guy verified Suburbs site
+		unlockAfter = "patel_breaker",
+		repeatable = false,
+		isQualifying = true,
+		discipline = "plumbing_utilities",
+		steps = {
+			{
+				title = "1. Shut Off Boundary Stopcock &amp; Drain",
+				actionLabel = "Isolate Mains Supply",
+				detail = "Close the external pavement stopcock and drain down the airing-cupboard cylinder.",
+				sfxKey = "MultimeterBeep",
+			},
+			{
+				title = "2. Replace Pressure-Relief Valve",
+				actionLabel = "Fit &amp; Torque Valve",
+				detail = "Swap the weeping relief valve with your pipe wrench and check discharge pipe fall.",
+				sfxKey = "SparkShort",
+			},
+			{
+				title = "3. Hold 3.0 Bar Static Pressure Test",
+				actionLabel = "Pass G3 Pressure Sign-Off",
+				detail = "Re-pressurise the mains, verify zero drop at 3.0 bar, and hand over the G3 receipt.",
+				sfxKey = "BreakerSnap",
+			},
+		},
+	},
 } :: { TradeJobDef }
 
 -- Customer follow-up texts sent to the Phone ~1.2 s after the player applies for a job.
@@ -3347,6 +3507,10 @@ TradeJobsCatalog.CUSTOMER_APPLY_TEXTS = {
 	harbour_strip_light = "Hi there, Harbourmaster's Office here. Thanks for picking this up — we're at 22 Station Way, down by the harbour. The dispatch office is on the ground floor.",
 	westbury_earth = "Hi! Thanks for picking up my job — I'm at 8 Westbury Terrace. The meter cabinet with the loose earth clamp is by the side gate. Let me know when you're here!",
 	northgate_heater = "Hi! Thanks for taking this on — Northgate Corner Cafe, 31 High Street North. The water heater is under the back counter. Come by whenever you can!",
+	qual_electrical = "Morning! Kemp's Coffee Roasters at 28 High Street Central. The consumer unit is in the rear storeroom — thanks for taking our qualifying EICR sign-off!",
+	qual_civil = "Eastbrook Council Clerk of Works here — meet us at Trades Creek Footway in Eastbrook for the storm culvert 1:80 fall sign-off.",
+	qual_hvac = "Harbourside Fish &amp; Cold Store on Docklands Terminal Pier. Thanks for rushing over — the roof condenser isolator is by the loading bay.",
+	qual_plumbing = "Hello, Mr. Hughes at 14 Westbury Terrace. The boundary stopcock pit is right by the front garden wall and the cylinder is in the upstairs airing cupboard.",
 } :: { [string]: string }
 
 function TradeJobsCatalog.GetCustomerApplyText(job: TradeJobDef): string
@@ -3373,6 +3537,11 @@ function TradeJobsCatalog.GetJob(jobId: string): TradeJobDef?
 		end
 	end
 	return nil
+end
+
+function TradeJobsCatalog.IsQualifyingJob(jobId: string): boolean
+	local j = TradeJobsCatalog.GetJob(jobId)
+	return j ~= nil and j.isQualifying == true
 end
 
 function TradeJobsCatalog.GetBranch(branchId: string): BranchDef?
@@ -11443,6 +11612,9 @@ type PlayerProgress = {
 	messages: { MessageItem },
 	introSent: boolean,
 	completedTutorial: boolean, -- TUTORIAL: first-login Circuit Board tutorial finished (saved in TradesPlayerData_v1)
+	completedQualifying: { [string]: boolean }, -- MOD-31: finished Qualifying Sign-Off missions
+	startupGrantClaimed: boolean, -- MOD-31: one-time +£1,500 Startup Grant already awarded
+	beltMigrated: boolean, -- MOD-31: MOD-29 default-loan belt clear has already run once
 	dataLoaded: boolean,
 	dirty: boolean,
 	lastSaveAt: number,
@@ -11650,6 +11822,9 @@ local function initPlayer(player: Player): PlayerProgress
 		},
 		introSent = false,
 		completedTutorial = false,
+		completedQualifying = {},
+		startupGrantClaimed = false,
+		beltMigrated = false,
 		dataLoaded = false,
 		dirty = false,
 		lastSaveAt = 0,
@@ -11755,6 +11930,17 @@ local function isOnBelt(st: PlayerProgress, toolId: string): boolean
 	return table.find(st.equippedTools, toolId) ~= nil
 end
 
+-- MOD-31: how many of the 4 Qualifying Sign-Off missions this player has finished (0..4).
+local function countQualifying(st: PlayerProgress): number
+	local n = 0
+	for _, job in ipairs(TradeJobsCatalog.Jobs) do
+		if job.isQualifying == true and st.completedQualifying[job.id] == true then
+			n += 1
+		end
+	end
+	return n
+end
+
 local function buildSyncPayload(player: Player, extra: { [string]: any }?): { [string]: any }
 	local st = initPlayer(player)
 	local cashVal = getCashValue(player)
@@ -11771,6 +11957,9 @@ local function buildSyncPayload(player: Player, extra: { [string]: any }?): { [s
 		equippedTools = st.equippedTools, -- MOD-29
 		heldToolId = st.heldToolId or "", -- MOD-30
 		completedTasters = st.completedTasters, -- MOD-29
+		completedQualifying = st.completedQualifying, -- MOD-31
+		qualifyingCount = countQualifying(st), -- MOD-31: 0..4 for the Phone Career drawer
+		startupGrantClaimed = st.startupGrantClaimed, -- MOD-31
 		completedJobs = st.completedJobs,
 		jobsCompletedCount = st.jobsCompletedCount,
 		activeJobId = st.activeJobId,
@@ -11789,6 +11978,27 @@ end
 
 local function pushState(player: Player, extra: { [string]: any }?)
 	SyncPlayerStateEvent:FireClient(player, buildSyncPayload(player, extra))
+end
+
+-- MOD-31: award the one-time Startup Grant once all 4 Qualifying Sign-Offs are done.
+-- Returns true only when this call newly awarded it.
+local function tryAwardStartupGrant(player: Player, st: PlayerProgress): boolean
+	if st.startupGrantClaimed or countQualifying(st) &lt; TradeJobsCatalog.QUALIFYING_TOTAL then
+		return false
+	end
+	st.startupGrantClaimed = true
+	local cash = getCashValue(player)
+	cash.Value += TradeJobsCatalog.STARTUP_GRANT_CASH
+	local xpGain = TradeJobsCatalog.STARTUP_GRANT_XP
+	st.xp += xpGain
+	st.totalXp += xpGain
+	while st.xp &gt;= TradeJobsCatalog.XPForNextLevel(st.level) do
+		st.xp -= TradeJobsCatalog.XPForNextLevel(st.level)
+		st.level += 1
+	end
+	st.rank = TradeJobsCatalog.GetRankForLevel(st.level)
+	st.dirty = true
+	return true
 end
 
 --------------------------------------------------------------------------------
@@ -11873,6 +12083,9 @@ local function savePlayerData(player: Player, force: boolean?)
 		jobsCompletedCount = st.jobsCompletedCount,
 		branch = st.selectedBranch,
 		completedTutorial = st.completedTutorial, -- TUTORIAL
+		completedQualifying = st.completedQualifying, -- MOD-31
+		startupGrantClaimed = st.startupGrantClaimed, -- MOD-31
+		beltMigrated = st.beltMigrated, -- MOD-31
 	}
 	pcall(function()
 		(playerDataStore :: DataStore):SetAsync("u_" .. tostring(player.UserId), data)
@@ -11883,6 +12096,7 @@ local function loadPlayerData(player: Player)
 	local st = initPlayer(player)
 	if not playerDataStore or player.UserId &lt;= 0 then
 		st.dataLoaded = true
+		st.beltMigrated = true -- MOD-31: fresh profile, nothing to migrate
 		return
 	end
 	local ok, saved = pcall(function()
@@ -11890,6 +12104,7 @@ local function loadPlayerData(player: Player)
 	end)
 	st.dataLoaded = true
 	if not ok or type(saved) ~= "table" or player.Parent ~= Players then
+		st.beltMigrated = true -- MOD-31: no usable save, nothing to migrate
 		return
 	end
 
@@ -11923,8 +12138,16 @@ local function loadPlayerData(player: Player)
 	-- unless this save was written after MOD-29 (then keep the player's own belt choice).
 	st.beltInitialized = saved.beltInitialized == true
 	ensureBeltInitialized(st)
-	if saved.beltInitialized == true then
-		migrateDefaultLoanBelt(st) -- MOD-30
+	-- MOD-31: the MOD-29 default-loan belt clear runs once only. After that, a player who
+	-- deliberately equips apprentice_tester + site_level keeps that belt on later logins.
+	if saved.beltMigrated ~= true then
+		if saved.beltInitialized == true then
+			migrateDefaultLoanBelt(st) -- MOD-30
+		end
+		st.beltMigrated = true
+		st.dirty = true
+	else
+		st.beltMigrated = true
 	end
 	if type(saved.completedTasters) == "table" then
 		for k, v in pairs(saved.completedTasters) do
@@ -11945,6 +12168,24 @@ local function loadPlayerData(player: Player)
 	-- TUTORIAL: restore the first-login tutorial flag (missing on older saves = not completed)
 	if saved.completedTutorial == true then
 		st.completedTutorial = true
+	end
+	-- MOD-31: restore qualifying progress (missing on older saves = none completed)
+	if type(saved.completedQualifying) == "table" then
+		for k, v in pairs(saved.completedQualifying) do
+			if type(k) == "string" and v == true and TradeJobsCatalog.IsQualifyingJob(k) then
+				st.completedQualifying[k] = true
+			end
+		end
+	end
+	if type(saved.completedJobs) == "table" then
+		for _, job in ipairs(TradeJobsCatalog.Jobs) do
+			if job.isQualifying == true and saved.completedJobs[job.id] == true then
+				st.completedQualifying[job.id] = true
+			end
+		end
+	end
+	if saved.startupGrantClaimed == true then
+		st.startupGrantClaimed = true
 	end
 
 	syncStatsAndAttributes(player, st)
@@ -12570,6 +12811,9 @@ CompleteJobEvent.OnServerEvent:Connect(function(player: Player, jobId: unknown)
 	st.rank = TradeJobsCatalog.GetRankForLevel(st.level)
 
 	st.completedJobs[job.id] = true
+	if job.isQualifying == true then
+		st.completedQualifying[job.id] = true -- MOD-31
+	end
 	st.jobsCompletedCount += 1
 	st.activeJobId = nil
 	st.appliedJobs[job.id] = nil
@@ -12577,6 +12821,8 @@ CompleteJobEvent.OnServerEvent:Connect(function(player: Player, jobId: unknown)
 	st.textTokens[job.id] = (st.textTokens[job.id] or 0) + 1
 	st.dirty = true
 
+	-- MOD-31: award the grant before the save snapshot so cash, XP and the claimed flag persist together.
+	local granted = tryAwardStartupGrant(player, st)
 	syncStatsAndAttributes(player, st)
 	task.spawn(savePlayerData, player, false)
 	task.spawn(pushLeaderboardScores, player, st, leveledUp)
@@ -12631,7 +12877,7 @@ CompleteJobEvent.OnServerEvent:Connect(function(player: Player, jobId: unknown)
 		payoutAwarded = job.payout,
 		xpAwarded = xpGain,
 		newMessage = newMessage,
-		toast = string.format("Job Complete! +£%d · +%d XP", job.payout, xpGain),
+		toast = if granted then "Qualifying Sign-Off complete! +£1,500 Startup Grant awarded." else string.format("Job Complete! +£%d · +%d XP", job.payout, xpGain),
 		toastTone = "green",
 	}
 	if leveledUp then
@@ -12661,10 +12907,12 @@ SelectBranchEvent.OnServerEvent:Connect(function(player: Player, branchId: unkno
 	end
 	st.selectedBranch = branch.id
 	st.dirty = true
+	-- MOD-31: founding a firm after all 4 Qualifying Sign-Offs also awards the grant, once only.
+	local granted = tryAwardStartupGrant(player, st)
 	syncStatsAndAttributes(player, st)
 	task.spawn(savePlayerData, player, false)
 	pushState(player, {
-		toast = "Firm founded: " .. branch.name .. "!",
+		toast = if granted then "Qualifying Sign-Off complete! +£1,500 Startup Grant awarded." else "Firm founded: " .. branch.name .. "!",
 		toastTone = "green",
 	})
 end)
@@ -12738,6 +12986,21 @@ local function hookPlayer(player: Player)
 		if curHeld then
 			holsterHeldTool(player, curHeld)
 		end
+		-- MOD-31: sitting down / entering a vehicle puts the held tool away.
+		task.spawn(function()
+			local hum = char:WaitForChild("Humanoid", 10)
+			if hum and hum:IsA("Humanoid") then
+				hum.Seated:Connect(function(active: boolean)
+					if not active then
+						return
+					end
+					local cur = playerState[player]
+					if cur and cur.heldToolId then
+						holsterHeldTool(player, cur)
+					end
+				end)
+			end
+		end)
 		local head = char:WaitForChild("Head", 10)
 		if head and player.Parent == Players then
 			local cur = playerState[player]
@@ -12747,6 +13010,22 @@ local function hookPlayer(player: Player)
 		end
 	end)
 	if player.Character then
+		-- MOD-31: character already spawned before CharacterAdded was connected.
+		local existing = player.Character
+		task.spawn(function()
+			local hum = existing:WaitForChild("Humanoid", 10)
+			if hum and hum:IsA("Humanoid") and player.Character == existing then
+				hum.Seated:Connect(function(active: boolean)
+					if not active then
+						return
+					end
+					local cur = playerState[player]
+					if cur and cur.heldToolId then
+						holsterHeldTool(player, cur)
+					end
+				end)
+			end
+		end)
 		task.spawn(function()
 			local head = (player.Character :: Model):WaitForChild("Head", 5)
 			if head and player.Parent == Players then
@@ -21128,6 +21407,8 @@ local weatherTo: WeatherMod = weatherFrom
 local weatherProgress = 1 -- LINEAR progress 0..1 of the current weather crossfade
 local weatherBlendStart = 0
 local weatherBlendDuration = 0
+local basePreset = Config.DefaultPreset
+local activeOverride: string? = nil
 local currentPreset = Config.DefaultPreset
 local blendedMod: { [string]: any } = {}
 
@@ -21613,18 +21894,61 @@ local propCount = AmbientOcclusion.IndexProps()
 AmbientOcclusion.InitPools()
 findStarterLight()
 
+-- Nil-safe reader for server-driven weather overrides on Workspace (e.g. Met Warning storms).
+-- Returns a valid preset name, or nil when unset / "" / unknown so normal weather resumes.
+local function readWeatherOverride(): string?
+	local attrName = Config.Attributes.WeatherOverride
+	if typeof(attrName) ~= "string" or attrName == "" then
+		return nil
+	end
+	local raw = workspace:GetAttribute(attrName)
+	if typeof(raw) ~= "string" or raw == "" then
+		return nil
+	end
+	if WEATHER[raw] then
+		return raw
+	end
+	return nil
+end
+
+local function syncWeatherOverride()
+	local overrideName = readWeatherOverride()
+	if overrideName == activeOverride then
+		return
+	end
+	activeOverride = overrideName
+	local targetPreset = overrideName or basePreset
+	if targetPreset ~= currentPreset and WEATHER[targetPreset] then
+		transitionTo(targetPreset)
+	end
+end
+
+-- Respect any active server override immediately on join, while keeping basePreset for restore
+activeOverride = readWeatherOverride()
+currentPreset = activeOverride or basePreset
+
 Lighting:SetAttribute(Config.Attributes.DayNight, dayNightRunning)
 Lighting:SetAttribute(Config.Attributes.Weather, currentPreset)
--- Ease in from CityBuilder's static lighting over 2.5 s
-weatherFrom = WEATHER[Config.DefaultPreset]
+weatherFrom = WEATHER[currentPreset]
 weatherTo = weatherFrom
 weatherProgress = 1
 applyCombined()
 
+workspace:GetAttributeChangedSignal(Config.Attributes.WeatherOverride):Connect(syncWeatherOverride)
+
 Lighting:GetAttributeChangedSignal(Config.Attributes.Weather):Connect(function()
 	local v = Lighting:GetAttribute(Config.Attributes.Weather)
-	if typeof(v) == "string" and v ~= currentPreset and WEATHER[v] then
-		transitionTo(v)
+	if typeof(v) == "string" and WEATHER[v] then
+		if activeOverride == nil then
+			basePreset = v
+			if v ~= currentPreset then
+				transitionTo(v)
+			end
+		elseif v ~= activeOverride then
+			-- Server override is active; remember desired base preset for when override clears
+			basePreset = v
+			Lighting:SetAttribute(Config.Attributes.Weather, currentPreset)
+		end
 	end
 end)
 Lighting:GetAttributeChangedSignal(Config.Attributes.DayNight):Connect(function()
@@ -21651,10 +21975,15 @@ if KEYS.Enabled then
 		end
 		if input.KeyCode == KEYS.CycleWeather then
 			local order = Config.PresetOrder
-			local idx = table.find(order, currentPreset) or 1
+			local idx = table.find(order, basePreset) or 1
 			local nextName = order[(idx % #order) + 1]
-			transitionTo(nextName)
-			print("[Trades] Weather -&gt; " .. nextName)
+			basePreset = nextName
+			if activeOverride == nil then
+				transitionTo(nextName)
+				print("[Trades] Weather -&gt; " .. nextName)
+			else
+				print("[Trades] Base weather queued -&gt; " .. nextName .. " (override active: " .. activeOverride .. ")")
+			end
 		elseif input.KeyCode == KEYS.ToggleDayNight then
 			setDayNight(not dayNightRunning)
 			print("[Trades] Day/night cycle " .. (if dayNightRunning then "resumed" else "paused"))
@@ -22361,7 +22690,7 @@ branchGrid.CellSize = UDim2.new(0.5, -10, 0, 72) -- UG-4: taller cells for 12px 
 branchGrid.CellPadding = UDim2.fromOffset(8, 8)
 branchGrid.Parent = branchDrawer
 local branchPad = Instance.new("UIPadding")
-branchPad.PaddingTop = UDim.new(0, 8)
+branchPad.PaddingTop = UDim.new(0, 32) -- UG-5: room for Qualifying Sign-Off line
 branchPad.PaddingLeft = UDim.new(0, 8)
 branchPad.PaddingRight = UDim.new(0, 8)
 branchPad.Parent = branchDrawer
@@ -22574,7 +22903,48 @@ local function updateBeacons()
 	end
 end
 
+-- UG-5: Qualifying Sign-Off + Startup Grant readiness line (sits in the drawer's top padding)
+local QUALIFYING_TARGET = 4
+local qualLabel = Instance.new("TextLabel")
+qualLabel.Name = "QualifyingSignOff"
+qualLabel.BackgroundTransparency = 1
+qualLabel.Font = Enum.Font.GothamBold
+qualLabel.TextSize = 12
+qualLabel.TextXAlignment = Enum.TextXAlignment.Left
+qualLabel.TextTruncate = Enum.TextTruncate.AtEnd
+qualLabel.ZIndex = 12
+qualLabel.Visible = false
+local function qualifyingCount(): number
+	local s = state :: any
+	if typeof(s.qualifyingCount) == "number" then
+		return s.qualifyingCount
+	end
+	local cq = s.completedQualifying
+	if typeof(cq) == "number" then
+		return cq
+	elseif typeof(cq) == "table" then
+		local n = 0
+		for _, v in pairs(cq) do
+			if v then
+				n += 1
+			end
+		end
+		return n
+	end
+	return 0
+end
+local function renderQualifying()
+	local n = math.clamp(math.floor(qualifyingCount()), 0, QUALIFYING_TARGET)
+	local ready = n &gt;= QUALIFYING_TARGET
+	qualLabel.Text = string.format("Qualifying Sign-Off: %d/%d · +£1,500 Startup Grant %s", n, QUALIFYING_TARGET, if ready then "Ready" else "at 4/4")
+	qualLabel.TextColor3 = if ready then ACCENT_GREEN else Color3.fromRGB(214, 178, 112)
+end
+branchDrawer:GetPropertyChangedSignal("Visible"):Connect(function()
+	qualLabel.Visible = branchDrawer.Visible
+end)
+
 local function renderBranchDrawer()
+	renderQualifying()
 	for _, child in ipairs(branchDrawer:GetChildren()) do
 		if child:IsA("TextButton") then
 			child:Destroy()
@@ -22744,7 +23114,7 @@ local function makeStatusBadge(status: JobStatus): TextLabel
 	badge.BackgroundColor3 = GLASS_BG
 	badge.BackgroundTransparency = 0.2
 	badge.Font = Enum.Font.GothamBold
-	badge.TextSize = 10
+	badge.TextSize = 12
 	badge.TextColor3 = status.color
 	badge.Text = "  " .. status.text .. "  "
 	corner(badge, 7)
@@ -22998,7 +23368,7 @@ local function renderJobDetail(job: TradeJobsCatalog.TradeJobDef)
 		local track = makeTrackButton(job.id, order)
 		track.Size = UDim2.new(1, 0, 0, 38)
 		track.Parent = card
-		detailLabel(card, order + 1, "Or tap the button inside " .. job.customer .. "'s text in Messages.", 10, Enum.Font.GothamMedium, TEXT_MUTED)
+		detailLabel(card, order + 1, "Or tap the button inside " .. job.customer .. "'s text in Messages.", 12, Enum.Font.GothamMedium, TEXT_MUTED)
 	end
 end
 
@@ -23873,7 +24243,10 @@ careerStrip.Position = UDim2.fromOffset(16, 122)
 careerStrip.Size = UDim2.new(1, -32, 0, 64)
 branchDrawer.Parent = appScreen
 branchDrawer.Position = UDim2.fromOffset(16, 192)
-branchDrawer.Size = UDim2.new(1, -32, 0, 154) -- UG-4: fits 2 rows of 72px branch cells
+branchDrawer.Size = UDim2.new(1, -32, 0, 178) -- UG-5: 2 rows of 72px cells + 24px qualifying line
+qualLabel.Parent = appScreen
+qualLabel.Position = UDim2.fromOffset(26, 198)
+qualLabel.Size = UDim2.new(1, -52, 0, 20)
 branchDrawer.Visible = false
 careerStrip.Visible = false
 
@@ -23883,8 +24256,8 @@ local careerExtras: { setVisible: (boolean) -&gt; (), refresh: (boolean?) -&gt; 
 do
 	local extraScroll = Instance.new("ScrollingFrame")
 	extraScroll.Name = "CareerExtraScroll"
-	extraScroll.Position = UDim2.fromOffset(16, 348)
-	extraScroll.Size = UDim2.new(1, -32, 1, -354)
+	extraScroll.Position = UDim2.fromOffset(16, 372) -- UG-5: below taller drawer (192..370)
+	extraScroll.Size = UDim2.new(1, -32, 1, -378)
 	extraScroll.BackgroundTransparency = 1
 	extraScroll.BorderSizePixel = 0
 	extraScroll.ScrollBarThickness = 3
@@ -25383,7 +25756,7 @@ gui.Parent = playerGui
 local pill = Instance.new("Frame")
 pill.Name = "ObjectivePill"
 pill.AnchorPoint = Vector2.new(0.5, 0)
-pill.Position = UDim2.new(0.5, 0, 0, 58) -- UG-4: sits below the Music toast (y 18..50)
+pill.Position = UDim2.new(0.5, 0, 0, 124) -- UG-5: clears PhoneToast (y 58..120)
 pill.Size = UDim2.fromOffset(420, 40)
 pill.BackgroundColor3 = GLASS_BG
 pill.BackgroundTransparency = 0.18
@@ -25968,7 +26341,7 @@ local function showCompletionToast(cash: number, xp: number)
 	end
 	toast.Visible = true
 	toast.Position = UDim2.new(0.5, 0, 0, -80)
-	TweenService:Create(toast, TweenInfo.new(0.35, Enum.EasingStyle.Quart, Enum.EasingDirection.Out), { Position = UDim2.new(0.5, 0, 0, 58) }):Play() -- UG-4: rests below the Music toast
+	TweenService:Create(toast, TweenInfo.new(0.35, Enum.EasingStyle.Quart, Enum.EasingDirection.Out), { Position = UDim2.new(0.5, 0, 0, 124) }):Play() -- UG-5: clears PhoneToast (y 58..120)
 	task.delay(4, function()
 		TweenService:Create(toast, TweenInfo.new(0.3, Enum.EasingStyle.Quad, Enum.EasingDirection.In), { Position = UDim2.new(0.5, 0, 0, -80) }):Play()
 		task.wait(0.32)
@@ -26106,10 +26479,38 @@ local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local UserInputService = game:GetService("UserInputService")
 
+
 local player = Players.LocalPlayer
 local playerGui = player:WaitForChild("PlayerGui") :: PlayerGui
 local Shared = ReplicatedStorage:WaitForChild("Shared")
 local TradeJobsCatalog = require(Shared:WaitForChild("TradeJobsCatalog"))
+
+local SoundService = game:GetService("SoundService")
+local AudioManifest = require(Shared:WaitForChild("AudioManifest"))
+
+-- MOD-31: one-shot manifest SFX. Silent (no warnings) while SoundId is "".
+local function playManifestSfx(entry: any)
+	if not entry or type(entry.SoundId) ~= "string" or entry.SoundId == "" then
+		return
+	end
+	pcall(function()
+		local s = Instance.new("Sound")
+		s.Name = "TradesSFX_" .. tostring(entry.Name or "Toolbelt")
+		s.SoundId = entry.SoundId
+		s.Volume = if type(entry.Volume) == "number" then entry.Volume else 0.8
+		s.Looped = false
+		s.Parent = SoundService
+		s:Play()
+		s.Ended:Connect(function()
+			s:Destroy()
+		end)
+		task.delay(8, function()
+			if s.Parent then
+				s:Destroy()
+			end
+		end)
+	end)
+end
 
 local Remotes = ReplicatedStorage:WaitForChild("Remotes")
 local SyncPlayerStateEvent = Remotes:WaitForChild("SyncPlayerState") :: RemoteEvent
@@ -26381,7 +26782,20 @@ end
 player:GetAttributeChangedSignal("TradesIntroOpen"):Connect(refreshVisibility)
 player:GetAttributeChangedSignal("TradesIntroSeen"):Connect(refreshVisibility)
 player:GetAttributeChangedSignal("UIOverlayOpen"):Connect(refreshVisibility)
-player:GetAttributeChangedSignal("TradesHeldTool"):Connect(renderSlots)
+local lastHeldTool = heldToolId()
+player:GetAttributeChangedSignal("TradesHeldTool"):Connect(function()
+	local nowHeld = heldToolId()
+	if nowHeld ~= lastHeldTool then
+		local belt = AudioManifest.Toolbelt
+		if nowHeld == "" then
+			playManifestSfx(if belt then belt.Holster else nil)
+		else
+			playManifestSfx(if belt then belt.Equip else nil)
+		end
+		lastHeldTool = nowHeld
+	end
+	renderSlots()
+end)
 player.CharacterAdded:Connect(watchCharacter)
 if player.Character then
 	watchCharacter(player.Character)
@@ -26453,10 +26867,38 @@ local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local UserInputService = game:GetService("UserInputService")
 
+
 local player = Players.LocalPlayer
 local playerGui = player:WaitForChild("PlayerGui")
 local Shared = ReplicatedStorage:WaitForChild("Shared")
 local TradeJobsCatalog = require(Shared:WaitForChild("TradeJobsCatalog"))
+
+local SoundService = game:GetService("SoundService")
+local AudioManifest = require(Shared:WaitForChild("AudioManifest"))
+
+-- MOD-31: one-shot manifest SFX. Silent (no warnings) while SoundId is "".
+local function playManifestSfx(entry: any)
+	if not entry or type(entry.SoundId) ~= "string" or entry.SoundId == "" then
+		return
+	end
+	pcall(function()
+		local s = Instance.new("Sound")
+		s.Name = "TradesSFX_" .. tostring(entry.Name or "Toolbelt")
+		s.SoundId = entry.SoundId
+		s.Volume = if type(entry.Volume) == "number" then entry.Volume else 0.8
+		s.Looped = false
+		s.Parent = SoundService
+		s:Play()
+		s.Ended:Connect(function()
+			s:Destroy()
+		end)
+		task.delay(8, function()
+			if s.Parent then
+				s:Destroy()
+			end
+		end)
+	end)
+end
 
 local Remotes = ReplicatedStorage:WaitForChild("Remotes")
 local PegboardStateEvent = Remotes:WaitForChild("PegboardState") :: RemoteEvent
@@ -26908,11 +27350,26 @@ end)
 --------------------------------------------------------------------------------
 -- Server updates
 --------------------------------------------------------------------------------
+local beltSfxReady = false
+local lastBeltKey = ""
+
+local function beltKey(list: { string }): string
+	return table.concat(list, ",")
+end
+
 PegboardStateEvent.OnClientEvent:Connect(function(payload: any)
 	if type(payload) ~= "table" then
 		return
 	end
 	if type(payload.equippedTools) == "table" then
+		local nextKey = beltKey(payload.equippedTools)
+		-- MOD-31: play the pegboard swap only when the belt actually changed after the first sync.
+		if beltSfxReady and nextKey ~= lastBeltKey then
+			local belt = AudioManifest.Toolbelt
+			playManifestSfx(if belt then belt.PegboardSwap else nil)
+		end
+		lastBeltKey = nextKey
+		beltSfxReady = true
 		peg.equippedTools = payload.equippedTools
 	end
 	if type(payload.completedTasters) == "table" then

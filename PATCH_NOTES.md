@@ -4,6 +4,28 @@ All build reports and patch notes are recorded here and in every commit message 
 
 ---
 
+## MOD-31 — Gameplay-Loop Swarm Build (28 Dec 2026 — QA Verdict: SHIP)
+
+- **Place file:** `Trades-Starter.rbxlx` (`994,785` bytes, md5 `336efd9b5a6b6e6393945b29b4219928`, valid XML, `StreamingEnabled = false`, Baseplate `Y = -22`, 30/30 scripts synced & compiling with 0 errors). Protected files (`MapCatalog.luau`, `CityBuilder.server.luau`) untouched.
+- **4 Qualifying Sign-Off Missions & Startup Grant (Model + Layout Guy):**
+  - Added `qual_electrical` (`(-64.8, 0, 151.7)` HighStreet), `qual_civil` (`(1540.0, 0, 51.5)` Eastbrook), `qual_hvac` (`(853.5, 0, 435.5)` Docklands), and `qual_plumbing` (`(-461.8, 0, -334.2)` Suburbs) to `TradeJobsCatalog.Jobs` (`isQualifying = true`, `unlockAfter = "patel_breaker"`, 3 steps, 2 tools each, £330–£380 & 140–160 XP).
+  - Persisted `completedQualifying`, `startupGrantClaimed`, and `beltMigrated` in `TradesPlayerData_v1`; `pushState` sends `completedQualifying`, `qualifyingCount` (0..4), and `startupGrantClaimed`.
+  - One-time `+£1,500` / `+250 XP` Startup Grant awarded automatically on completing all 4 qualifying jobs (or on `SelectBranch` if unclaimed).
+- **Toolbelt & Pegboard Polish (Model):**
+  - Auto-holsters held tool on `Humanoid.Seated` (server + client respawn re-hook).
+  - Guarded MOD-29 legacy default-loan belt clear with one-time `beltMigrated` flag.
+  - Wired nil-safe `AudioManifest.Toolbelt` SFX hooks into `ToolbeltController` (`Equip`/`Holster`) and `PegboardController` (`PegboardSwap`).
+- **Phone & Tutorial UX (UI Guy):**
+  - Added `QualifyingSignOff` progress + `+£1,500 Startup Grant` badge to the Phone Career/Firm drawer; bumped final two 10px labels (`:916, :1170`) to 12px; moved Tutorial pill/toast to `y = 124` (clears `PhoneToast`). `Modal = true` verified ONLY on `PhoneController:1474`.
+- **Met Warning Weather Hook (Atmosphere Guy):**
+  - Added nil-safe `Workspace:GetAttribute("TradesWeatherOverride")` in `AtmosphereConfig.luau` + `AtmosphereController.client.luau` for server-driven storm call-outs (5s cosine crossfade & clean restore).
+- **Assets & Docs (Sound Guy, 3D Guy, Idea Guy):**
+  - Added 3 gameplay-loop `.ogg` clips (`trades_job_accept.ogg`, `trades_step_pass.ogg`, `trades_firm_founded.ogg`) to `assets/audio/` (40 total) + `AudioManifest` keys (`UI.JobAccept`, `UI.FirmFounded`, `Electrical.StepPass`).
+  - Added watertight `trades_multimeter.{fbx,glb}` (6 sub-meshes, 1,324 tris, 0 non-manifold edges) to `assets/3d/tools/`.
+  - Added `docs/ECONOMY_BALANCE.md`; updated `README.md` and `QA_REPORT.md` (**SHIP**; live Roblox Studio playtest pending Jake's Windows PC).
+
+---
+
 ## MOD-30 — Unified Overnight Build (`2f17ef8`, 27 Dec 2026 — QA Verdict: SHIP)
 
 - **Place file:** `Trades-Starter.rbxlx` (`977,466` bytes, md5 `ed9bc851a7de23486a510adf71a9b67b`, valid XML, `StreamingEnabled = false`, Baseplate `Y = -22`, 30/30 scripts synced & compiling with 0 errors).

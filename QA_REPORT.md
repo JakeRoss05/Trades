@@ -6,14 +6,17 @@
 
 | Snapshot | Value |
 |---|---|
-| Report written | Sun 27 Dec 2026, ~23:20 GMT (Europe/London) — MOD-30 audit |
+| Report written | Mon 28 Dec 2026, ~14:55 GMT (Europe/London) — MOD-31 audit |
 | Repo (local) | `/workspace/roblox-electrician-sim/` |
 | GitHub remote | `https://github.com/JakeRoss05/Trades.git` |
-| Branch / HEAD | `main` @ `3a8bb51` — *Docs: update README script guide and study reading order for MOD-29*. `main` is level with `origin/main`. |
-| Uncommitted work | MOD-30 + specialist integration, **not pushed**: modified `README.md`, `Trades-Starter.rbxlx`, `AtmosphereController`, `PegboardController`, `PhoneController`, `TutorialController`, `TradeBoardService`, `AtmosphereConfig`, `AudioManifest`, `TradeJobsCatalog`; untracked `src/client/ToolbeltController.client.luau`, `assets/3d/tools/`, 4 new `.ogg`, `docs/`. |
-| Place file | `/workspace/Trades-Starter.rbxlx` — **977,466 bytes**, md5 `ed9bc851a7de23486a510adf71a9b67b`, modified **23:12:26 GMT** (27 Dec 2026). Byte-identical to `/workspace/roblox-electrician-sim/Trades-Starter.rbxlx`. |
-| Place file state | Valid Roblox XML, `Workspace.StreamingEnabled = false`, Baseplate at **Y = −22**, 30 scripts (adds `ToolbeltController`) |
-| **Current verdict** | **SHIP — `MOD-30` + specialist integration PASS** (toolbelt HUD + handheld tools, first-login Phone loop fix, UI Guy 8 UX fixes, Layout Guy LG-4 job sites + plinth grounding, Atmosphere Guy UK lighting/weather, Sound/3D assets + docs). Place **977,466 bytes**, md5 `ed9bc851a7de23486a510adf71a9b67b`, 30/30 scripts synced & compiling. `CityBuilder.server.luau` md5 `d11d6dd75e432399f376c001fc0cf5c6`, `MapCatalog.luau` unchanged. **Live Roblox Studio playtest still pending Jake's Windows PC** (this box runs Linux and cannot run Studio). |
+| Branch / HEAD | `main` @ `7de62e8` — *Docs: add PATCH_NOTES.md with full MOD-30 and recent build reports*. |
+| Uncommitted work | MOD-31 gameplay-loop swarm, **not pushed**: modified `README.md`, `Trades-Starter.rbxlx`, `AtmosphereController`, `PegboardController`, `PhoneController`, `ToolbeltController`, `TutorialController`, `TradeBoardService`, `AtmosphereConfig`, `AudioManifest`, `TradeJobsCatalog`; untracked `assets/3d/tools/trades_multimeter.{fbx,glb}`, 3 new `.ogg`, `docs/ECONOMY_BALANCE.md`. |
+| Place file | `/workspace/Trades-Starter.rbxlx` — **994,785 bytes**, md5 `336efd9b5a6b6e6393945b29b4219928`, modified **14:48:50 GMT** (28 Dec 2026). Byte-identical to `/workspace/roblox-electrician-sim/Trades-Starter.rbxlx`. |
+| Place file state | Valid Roblox XML, `Workspace.StreamingEnabled = false`, Baseplate at **Y = −22**, 30 scripts |
+| **Current verdict** | **SHIP — `MOD-31` gameplay-loop swarm PASS** (4 Qualifying Sign-Off missions, one-time +£1,500 / +250 XP Startup Grant, seated auto-holster, one-time `beltMigrated` guard, nil-safe Toolbelt SFX, Career qualifying line, `TradesWeatherOverride`). Place **994,785 bytes**, md5 `336efd9b5a6b6e6393945b29b4219928`, 30/30 scripts synced & compiling. `CityBuilder.server.luau` md5 `d11d6dd75e432399f376c001fc0cf5c6`, `MapCatalog.luau` md5 `fd5b3d1c51c5f63dc2f252a4584c29e0`, both unchanged. **Live Roblox Studio playtest still pending Jake's Windows PC** (this box runs Linux and cannot run Studio). |
+
+### ✅ Sync & compile verified (28 Dec 2026, MOD-31 audit)
+All **30/30** `.luau` scripts in `src/` match their embedded copies in both place files byte-for-byte, and all 30 compile cleanly with `/workspace/mod30/tools/luau-compile --binary` (0 errors).
 
 ### ✅ Sync & compile verified (27 Dec 2026, MOD-30 audit)
 All **30/30** `.luau` scripts in `src/` match their embedded copies in both place files byte-for-byte, and all 30 compile cleanly with `/workspace/mod30/tools/luau-compile --binary` (0 errors). Lune was not present on the box for this audit.
@@ -84,7 +87,31 @@ Headless geometry checks (CityBuilder built under Lune, parts dumped to CSV, the
 
 ---
 
-## 2. Current Build Status — SHIP (`MOD-30` + specialist integration)
+## 2. Current Build Status — SHIP (`MOD-31` gameplay-loop swarm)
+
+### 2.0b MOD-31 gameplay-loop swarm — PASS (28 Dec 2026, 14:48 GMT build)
+- Both place files byte-identical: **994,785 bytes**, md5 `336efd9b5a6b6e6393945b29b4219928`, mtime **14:48:50 GMT**, valid XML, `StreamingEnabled = false`, Baseplate Y −22.
+- **30/30** scripts synced byte-for-byte and compiling with 0 errors.
+- Protected: `CityBuilder.server.luau` md5 `d11d6dd75e432399f376c001fc0cf5c6`; `MapCatalog.luau` md5 `fd5b3d1c51c5f63dc2f252a4584c29e0`. Neither is in the MOD-31 diff.
+- `Modal = true` only at `PhoneController.client.luau:1474` (`modalUnlocker`) across all 13 client scripts. Other matches are comments or `Modal = false`.
+- **Qualifying Sign-Off:** `qual_electrical` £360 / 150 XP at (−64.8, 151.7), `qual_civil` £330 / 140 XP at (1540, 51.5), `qual_hvac` £380 / 160 XP at (853.5, 435.5), `qual_plumbing` £340 / 145 XP at (−461.8, −334.2). Each has `isQualifying = true`, `unlockAfter = "patel_breaker"`, `repeatable = false`, 3 steps. Each needs exactly 2 tools, which fits the 2-slot belt. Sites checked against the LG-3 city dump: none on a road deck; plinths sit on pads/frontages (civil on `EastbrookPumpPad`, plumbing on the edge of `VillaPad`, electrical under a non-collidable awning).
+- **Persistence:** saved in `TradesPlayerData_v1`: `completedQualifying`, `startupGrantClaimed`, `beltMigrated` (`TradeBoardService.server.luau:599–601`). Load is nil-safe for older saves (`:656–701`); `completedQualifying` starts as `{}` in `initPlayer`. `pushState` sends `completedQualifying`, `qualifyingCount` (0..4) and `startupGrantClaimed` (`:473–475`).
+- **Startup Grant:** `tryAwardStartupGrant` (`:498–515`) sets `startupGrantClaimed = true` before adding `STARTUP_GRANT_CASH = 1500` and `STARTUP_GRANT_XP = 250`, and returns false if already claimed or fewer than 4 are done. Called on job completion (`:1338`, before the save) and on `SelectBranch` (`:1424`). No double-claim path.
+- **MOD-30 polish:** server holsters the held tool on `Humanoid.Seated` when sitting, both for later spawns (`:1506`) and for a character that already exists (`:1531`); respawn still holsters. Client re-hooks `Seated` on `CharacterAdded` and ignores keys 1/2 while `shouldShow()` is false (seated, intro, overlay). `beltMigrated` makes the MOD-29 default-loan belt clear run once (`:656–663`). `ToolbeltController` and `PegboardController` play `AudioManifest.Toolbelt` only when the entry exists and `SoundId` is a non-empty string.
+- **UI Guy:** Career drawer `QualifyingSignOff` label (`PhoneController:708`) shows `n/4` and the +£1,500 grant state, nil-safe on missing payload fields. Phone has no remaining 10 px text (`:916` badge is 12). Tutorial pill (`TutorialController:124`) and toast rest position (`:709`) are at y 124.
+- **Atmosphere Guy:** `readWeatherOverride` (`AtmosphereController:676`) treats nil, `""`, non-string and unknown preset names as no override. Override and restore both use `transitionTo`, whose default is `TransitionSeconds = 5` with cosine easing. While an override is active, base weather changes are remembered and restored when the override clears. The diff does not touch `TradesMotionBlur`, `TradesMapCC` or `TradesMapBlur`.
+- **Assets/docs:** `assets/audio/` has **40** `.ogg`, all starting with `OggS`; every `File` in `AudioManifest` exists. Keys present: `UI.JobAccept`, `UI.FirmFounded`, `Electrical.StepPass`. `trades_multimeter.glb` is valid glTF 2: 6 meshes, **1,324** tris, 0 non-manifold edges, 0 boundary edges. `trades_multimeter.fbx` is a binary FBX. `docs/ECONOMY_BALANCE.md` and `README.md` exist; README now says 40 clips and lists the multimeter.
+- **Non-blocking notes:**
+  - `docs/ECONOMY_BALANCE.md` says the 4 bench tasters unlock the Qualifying Sign-Offs, but code unlocks them after `patel_breaker`. It also lists the Startup Grant XP as 0, but code awards +250 XP.
+  - The server `ToolbeltHold` handler does not itself reject a hold while seated. The client blocks keys and clicks while seated, so this only matters for a modified client.
+  - The Career line says "Ready" at 4/4 even after the grant has been claimed (`startupGrantClaimed` is synced but not used by that label).
+  - Qualifying sites are about 20–61 studs from the nearest road/pavement, reachable on foot but not kerbside.
+  - If a save fails after the 4th sign-off, the unclaimed grant is only retried on `SelectBranch`.
+- **Pending:** live Roblox Studio playtest on Jake's Windows PC.
+
+### Prior drop — SHIP (`MOD-30` + specialist integration)
+
+
 
 ### 2.0a MOD-30 unified overnight build — PASS (27 Dec 2026, 23:12 GMT build)
 - Both place files byte-identical: **977,466 bytes**, md5 `ed9bc851a7de23486a510adf71a9b67b`, mtime **23:12:26 GMT**, valid XML, `StreamingEnabled = false`, Baseplate Y −22.
@@ -167,7 +194,7 @@ Headless geometry checks (CityBuilder built under Lune, parts dumped to CSV, the
 | 11 | Rigid collisions with objects, the ground and each other | Anchored world parts, collision groups, vehicle physics | **PASS** (LG-3 lane stubs removed; 0 regressions) |
 
 **Architecture invariants**
-- Only `ModalUnlocker` sets `Modal = true`: `PhoneController.client.luau:1422`. No other script sets it (the only other matches are comments).
+- Only `ModalUnlocker` sets `Modal = true`: `PhoneController.client.luau:1474` (MOD-31 audit). No other script sets it (the only other matches are comments).
 - `PedestrianService.server.luau` ground raycasts exclude every `Model` with `IsTradesVehicle == true` (line 1152).
 - `MapCatalog.luau` spline/network data is protected (TrafficService sign-off required). Unchanged vs `581a30c`.
 - `Workspace.StreamingEnabled = false`; Baseplate Y = −22.
@@ -257,12 +284,13 @@ The game still builds vehicles from parts in `VehicleService.server.luau`; these
 | ~20:06 | MOD-28 loading screen + bottom-left HUD hide | Model | **PASS** |
 | ~20:06 | LG-3 junction edge trim | Layout Guy | **HOLD** (stubs, §2.1) |
 | 20:16 | Candidate LG-3 stub fix in `src/` (not in `.rbxlx`) | Layout Guy | **Pending QA** |
+| 28 Dec, 14:48 | MOD-31 gameplay-loop swarm: 4 Qualifying Sign-Offs, one-time Startup Grant, seated holster, weather override, multimeter + 3 SFX | Model / UI Guy / Atmosphere Guy / Sound Guy / 3D Guy | **SHIP** (§2.0b) |
 
 *Atmosphere Guy's motion-blur work and other earlier asset passes were not re-verified for this report; check with QA Tester before relying on their status.*
 
 ---
 
 ## 7. Next Steps
-1. Model may commit and push the QA-passed MOD-30 build (including this report) to GitHub.
-2. Jake: live Roblox Studio playtest on the Windows PC (toolbelt HUD, handheld tools, first Phone mission, UI layout, weather look).
-3. Optional polish listed in §2.0a.
+1. Model may commit and push the QA-passed MOD-31 build (including this report) to GitHub.
+2. Jake: live Roblox Studio playtest on the Windows PC (qualifying sign-offs, Startup Grant, seated holster, Career drawer, weather override, toolbelt).
+3. Optional polish listed in §2.0b and §2.0a.

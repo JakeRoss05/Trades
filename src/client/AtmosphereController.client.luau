@@ -184,6 +184,8 @@ local weatherTo: WeatherMod = weatherFrom
 local weatherProgress = 1 -- LINEAR progress 0..1 of the current weather crossfade
 local weatherBlendStart = 0
 local weatherBlendDuration = 0
+local basePreset = Config.DefaultPreset
+local activeOverride: string? = nil
 local currentPreset = Config.DefaultPreset
 local blendedMod: { [string]: any } = {}
 
@@ -669,18 +671,61 @@ local propCount = AmbientOcclusion.IndexProps()
 AmbientOcclusion.InitPools()
 findStarterLight()
 
+-- Nil-safe reader for server-driven weather overrides on Workspace (e.g. Met Warning storms).
+-- Returns a valid preset name, or nil when unset / "" / unknown so normal weather resumes.
+local function readWeatherOverride(): string?
+	local attrName = Config.Attributes.WeatherOverride
+	if typeof(attrName) ~= "string" or attrName == "" then
+		return nil
+	end
+	local raw = workspace:GetAttribute(attrName)
+	if typeof(raw) ~= "string" or raw == "" then
+		return nil
+	end
+	if WEATHER[raw] then
+		return raw
+	end
+	return nil
+end
+
+local function syncWeatherOverride()
+	local overrideName = readWeatherOverride()
+	if overrideName == activeOverride then
+		return
+	end
+	activeOverride = overrideName
+	local targetPreset = overrideName or basePreset
+	if targetPreset ~= currentPreset and WEATHER[targetPreset] then
+		transitionTo(targetPreset)
+	end
+end
+
+-- Respect any active server override immediately on join, while keeping basePreset for restore
+activeOverride = readWeatherOverride()
+currentPreset = activeOverride or basePreset
+
 Lighting:SetAttribute(Config.Attributes.DayNight, dayNightRunning)
 Lighting:SetAttribute(Config.Attributes.Weather, currentPreset)
--- Ease in from CityBuilder's static lighting over 2.5 s
-weatherFrom = WEATHER[Config.DefaultPreset]
+weatherFrom = WEATHER[currentPreset]
 weatherTo = weatherFrom
 weatherProgress = 1
 applyCombined()
 
+workspace:GetAttributeChangedSignal(Config.Attributes.WeatherOverride):Connect(syncWeatherOverride)
+
 Lighting:GetAttributeChangedSignal(Config.Attributes.Weather):Connect(function()
 	local v = Lighting:GetAttribute(Config.Attributes.Weather)
-	if typeof(v) == "string" and v ~= currentPreset and WEATHER[v] then
-		transitionTo(v)
+	if typeof(v) == "string" and WEATHER[v] then
+		if activeOverride == nil then
+			basePreset = v
+			if v ~= currentPreset then
+				transitionTo(v)
+			end
+		elseif v ~= activeOverride then
+			-- Server override is active; remember desired base preset for when override clears
+			basePreset = v
+			Lighting:SetAttribute(Config.Attributes.Weather, currentPreset)
+		end
 	end
 end)
 Lighting:GetAttributeChangedSignal(Config.Attributes.DayNight):Connect(function()
@@ -707,10 +752,15 @@ if KEYS.Enabled then
 		end
 		if input.KeyCode == KEYS.CycleWeather then
 			local order = Config.PresetOrder
-			local idx = table.find(order, currentPreset) or 1
+			local idx = table.find(order, basePreset) or 1
 			local nextName = order[(idx % #order) + 1]
-			transitionTo(nextName)
-			print("[Trades] Weather -> " .. nextName)
+			basePreset = nextName
+			if activeOverride == nil then
+				transitionTo(nextName)
+				print("[Trades] Weather -> " .. nextName)
+			else
+				print("[Trades] Base weather queued -> " .. nextName .. " (override active: " .. activeOverride .. ")")
+			end
 		elseif input.KeyCode == KEYS.ToggleDayNight then
 			setDayNight(not dayNightRunning)
 			print("[Trades] Day/night cycle " .. (if dayNightRunning then "resumed" else "paused"))

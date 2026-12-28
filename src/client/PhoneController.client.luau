@@ -489,7 +489,7 @@ branchGrid.CellSize = UDim2.new(0.5, -10, 0, 72) -- UG-4: taller cells for 12px 
 branchGrid.CellPadding = UDim2.fromOffset(8, 8)
 branchGrid.Parent = branchDrawer
 local branchPad = Instance.new("UIPadding")
-branchPad.PaddingTop = UDim.new(0, 8)
+branchPad.PaddingTop = UDim.new(0, 32) -- UG-5: room for Qualifying Sign-Off line
 branchPad.PaddingLeft = UDim.new(0, 8)
 branchPad.PaddingRight = UDim.new(0, 8)
 branchPad.Parent = branchDrawer
@@ -702,7 +702,48 @@ local function updateBeacons()
 	end
 end
 
+-- UG-5: Qualifying Sign-Off + Startup Grant readiness line (sits in the drawer's top padding)
+local QUALIFYING_TARGET = 4
+local qualLabel = Instance.new("TextLabel")
+qualLabel.Name = "QualifyingSignOff"
+qualLabel.BackgroundTransparency = 1
+qualLabel.Font = Enum.Font.GothamBold
+qualLabel.TextSize = 12
+qualLabel.TextXAlignment = Enum.TextXAlignment.Left
+qualLabel.TextTruncate = Enum.TextTruncate.AtEnd
+qualLabel.ZIndex = 12
+qualLabel.Visible = false
+local function qualifyingCount(): number
+	local s = state :: any
+	if typeof(s.qualifyingCount) == "number" then
+		return s.qualifyingCount
+	end
+	local cq = s.completedQualifying
+	if typeof(cq) == "number" then
+		return cq
+	elseif typeof(cq) == "table" then
+		local n = 0
+		for _, v in pairs(cq) do
+			if v then
+				n += 1
+			end
+		end
+		return n
+	end
+	return 0
+end
+local function renderQualifying()
+	local n = math.clamp(math.floor(qualifyingCount()), 0, QUALIFYING_TARGET)
+	local ready = n >= QUALIFYING_TARGET
+	qualLabel.Text = string.format("Qualifying Sign-Off: %d/%d · +£1,500 Startup Grant %s", n, QUALIFYING_TARGET, if ready then "Ready" else "at 4/4")
+	qualLabel.TextColor3 = if ready then ACCENT_GREEN else Color3.fromRGB(214, 178, 112)
+end
+branchDrawer:GetPropertyChangedSignal("Visible"):Connect(function()
+	qualLabel.Visible = branchDrawer.Visible
+end)
+
 local function renderBranchDrawer()
+	renderQualifying()
 	for _, child in ipairs(branchDrawer:GetChildren()) do
 		if child:IsA("TextButton") then
 			child:Destroy()
@@ -872,7 +913,7 @@ local function makeStatusBadge(status: JobStatus): TextLabel
 	badge.BackgroundColor3 = GLASS_BG
 	badge.BackgroundTransparency = 0.2
 	badge.Font = Enum.Font.GothamBold
-	badge.TextSize = 10
+	badge.TextSize = 12
 	badge.TextColor3 = status.color
 	badge.Text = "  " .. status.text .. "  "
 	corner(badge, 7)
@@ -1126,7 +1167,7 @@ local function renderJobDetail(job: TradeJobsCatalog.TradeJobDef)
 		local track = makeTrackButton(job.id, order)
 		track.Size = UDim2.new(1, 0, 0, 38)
 		track.Parent = card
-		detailLabel(card, order + 1, "Or tap the button inside " .. job.customer .. "'s text in Messages.", 10, Enum.Font.GothamMedium, TEXT_MUTED)
+		detailLabel(card, order + 1, "Or tap the button inside " .. job.customer .. "'s text in Messages.", 12, Enum.Font.GothamMedium, TEXT_MUTED)
 	end
 end
 
@@ -2001,7 +2042,10 @@ careerStrip.Position = UDim2.fromOffset(16, 122)
 careerStrip.Size = UDim2.new(1, -32, 0, 64)
 branchDrawer.Parent = appScreen
 branchDrawer.Position = UDim2.fromOffset(16, 192)
-branchDrawer.Size = UDim2.new(1, -32, 0, 154) -- UG-4: fits 2 rows of 72px branch cells
+branchDrawer.Size = UDim2.new(1, -32, 0, 178) -- UG-5: 2 rows of 72px cells + 24px qualifying line
+qualLabel.Parent = appScreen
+qualLabel.Position = UDim2.fromOffset(26, 198)
+qualLabel.Size = UDim2.new(1, -52, 0, 20)
 branchDrawer.Visible = false
 careerStrip.Visible = false
 
@@ -2011,8 +2055,8 @@ local careerExtras: { setVisible: (boolean) -> (), refresh: (boolean?) -> () }
 do
 	local extraScroll = Instance.new("ScrollingFrame")
 	extraScroll.Name = "CareerExtraScroll"
-	extraScroll.Position = UDim2.fromOffset(16, 348)
-	extraScroll.Size = UDim2.new(1, -32, 1, -354)
+	extraScroll.Position = UDim2.fromOffset(16, 372) -- UG-5: below taller drawer (192..370)
+	extraScroll.Size = UDim2.new(1, -32, 1, -378)
 	extraScroll.BackgroundTransparency = 1
 	extraScroll.BorderSizePixel = 0
 	extraScroll.ScrollBarThickness = 3

@@ -27,10 +27,38 @@ local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local UserInputService = game:GetService("UserInputService")
 
+
 local player = Players.LocalPlayer
 local playerGui = player:WaitForChild("PlayerGui") :: PlayerGui
 local Shared = ReplicatedStorage:WaitForChild("Shared")
 local TradeJobsCatalog = require(Shared:WaitForChild("TradeJobsCatalog"))
+
+local SoundService = game:GetService("SoundService")
+local AudioManifest = require(Shared:WaitForChild("AudioManifest"))
+
+-- MOD-31: one-shot manifest SFX. Silent (no warnings) while SoundId is "".
+local function playManifestSfx(entry: any)
+	if not entry or type(entry.SoundId) ~= "string" or entry.SoundId == "" then
+		return
+	end
+	pcall(function()
+		local s = Instance.new("Sound")
+		s.Name = "TradesSFX_" .. tostring(entry.Name or "Toolbelt")
+		s.SoundId = entry.SoundId
+		s.Volume = if type(entry.Volume) == "number" then entry.Volume else 0.8
+		s.Looped = false
+		s.Parent = SoundService
+		s:Play()
+		s.Ended:Connect(function()
+			s:Destroy()
+		end)
+		task.delay(8, function()
+			if s.Parent then
+				s:Destroy()
+			end
+		end)
+	end)
+end
 
 local Remotes = ReplicatedStorage:WaitForChild("Remotes")
 local SyncPlayerStateEvent = Remotes:WaitForChild("SyncPlayerState") :: RemoteEvent
@@ -302,7 +330,20 @@ end
 player:GetAttributeChangedSignal("TradesIntroOpen"):Connect(refreshVisibility)
 player:GetAttributeChangedSignal("TradesIntroSeen"):Connect(refreshVisibility)
 player:GetAttributeChangedSignal("UIOverlayOpen"):Connect(refreshVisibility)
-player:GetAttributeChangedSignal("TradesHeldTool"):Connect(renderSlots)
+local lastHeldTool = heldToolId()
+player:GetAttributeChangedSignal("TradesHeldTool"):Connect(function()
+	local nowHeld = heldToolId()
+	if nowHeld ~= lastHeldTool then
+		local belt = AudioManifest.Toolbelt
+		if nowHeld == "" then
+			playManifestSfx(if belt then belt.Holster else nil)
+		else
+			playManifestSfx(if belt then belt.Equip else nil)
+		end
+		lastHeldTool = nowHeld
+	end
+	renderSlots()
+end)
 player.CharacterAdded:Connect(watchCharacter)
 if player.Character then
 	watchCharacter(player.Character)
